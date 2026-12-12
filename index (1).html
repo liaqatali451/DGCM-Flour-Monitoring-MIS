@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BASEZIEC | Strategic Registry v31.5</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root { --primary: #0f172a; --accent: #10b981; --warn: #f59e0b; --danger: #f43f5e; --bg: #f8fafc; --white: #ffffff; --border: #e2e8f0; --secondary: #3b82f6; }
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Plus Jakarta Sans', sans-serif; }
+        body { background: var(--bg); color: var(--primary); display: flex; height: 100vh; overflow: hidden; }
+        
+        .sidebar { width: 260px; background: var(--primary); color: white; display: flex; flex-direction: column; flex-shrink: 0; }
+        .nav-item { padding: 16px 25px; cursor: pointer; display: flex; align-items: center; gap: 12px; font-size: 0.8rem; transition: 0.3s; opacity: 0.6; font-weight: 600; }
+        .nav-item.active { opacity: 1; background: rgba(255,255,255,0.1); color: var(--accent); border-right: 4px solid var(--accent); }
+        
+        body:not(.admin-active) .admin-only { display: none !important; }
+        
+        .main { flex: 1; overflow-y: auto; display: flex; flex-direction: column; }
+        header { padding: 20px 40px; background: white; border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 100; }
+        .branding-top h1 { font-size: 1rem; font-weight: 800; }
+        .header-controls { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
+        
+        .view-container { padding: 25px 40px; width: 100%; }
+        
+        /* Table / Ledger Styling */
+        .table-wrap { overflow: auto; background: white; border-radius: 12px; border: 1px solid var(--border); max-height: 75vh; }
+        table { width: max-content; border-collapse: separate; border-spacing: 0; }
+        th { 
+            position: sticky; top: 0; background: #f1f5f9; z-index: 10;
+            text-align: left; padding: 12px 15px; font-size: 0.6rem; 
+            text-transform: uppercase; color: #475569; font-weight: 800;
+            border-bottom: 2px solid var(--border); border-right: 1px solid #e2e8f0;
+        }
+        td { 
+            padding: 10px 15px; border-bottom: 1px solid var(--border); 
+            border-right: 1px solid #f1f5f9; font-size: 0.7rem; 
+            white-space: nowrap; color: #1e293b;
+        }
+        tr:hover td { background-color: #f8fafc; }
+
+        /* Form Styling */
+        .form-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+        .section-header { grid-column: 1 / -1; font-weight: 800; font-size: 0.75rem; color: var(--secondary); border-bottom: 2px solid #f1f5f9; padding: 10px 0; margin-top: 15px; text-transform: uppercase; }
+        .form-group label { display: block; font-size: 0.6rem; font-weight: 800; color: #64748b; margin-bottom: 3px; }
+        .form-group input, .form-group select { width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.75rem; }
+        
+        .btn { padding: 10px 20px; border-radius: 8px; font-weight: 700; cursor: pointer; border: none; font-size: 0.75rem; transition: 0.2s; }
+        .btn-accent { background: var(--accent); color: white; }
+        .btn-dark { background: var(--primary); color: white; }
+        
+        .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; margin-bottom: 20px; }
+        .kpi-card { background: white; padding: 15px; border-radius: 12px; border: 1px solid var(--border); }
+        .kpi-card small { color: #64748b; font-weight: 700; text-transform: uppercase; font-size: 0.6rem; }
+        
+        .zone-pill { cursor: pointer; padding: 5px 15px; border-radius: 20px; font-size: 0.7rem; font-weight: 700; border: 1px solid var(--border); background: white; }
+        .zone-pill.active { background: var(--primary); color: white; }
+        .panel { background: white; border-radius: 12px; padding: 20px; border: 1px solid var(--border); margin-bottom: 20px; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+    <aside class="sidebar">
+        <div style="padding: 25px;"><h2 style="color:var(--accent); font-weight: 900;">BASEZIEC</h2></div>
+        <nav>
+            <div class="nav-item active" onclick="showView('v-dash', this)"><i class="fas fa-chart-line"></i> Dashboard</div>
+            <div class="nav-item" onclick="showView('v-ledger', this)"><i class="fas fa-list-check"></i> Comprehensive Ledger</div>
+            <div class="nav-item admin-only" onclick="showView('v-entry', this)"><i class="fas fa-plus-circle"></i> Data Entry</div>
+        </nav>
+        <div style="margin-top:auto; padding: 20px; border-top: 1px solid rgba(255,255,255,0.1);">
+            <div id="auth-status" style="margin-bottom:10px; font-size:0.65rem; text-align:center;"></div>
+            <button class="btn btn-dark" style="width:100%;" onclick="handleAuth()" id="btn-login">Admin Access</button>
+        </div>
+    </aside>
+
+    <main class="main">
+        <header>
+            <div class="branding-top"><h1>Strategic Enterprise Registry & Performance Monitoring</h1></div>
+            <div class="header-controls">
+                <div style="display:flex; align-items:center; gap:15px;">
+                    <div class="zone-pill active" onclick="setGlobalZone('All', this)">Global View</div>
+                    <div class="zone-pill" onclick="setGlobalZone('Bostan', this)">Bostan</div>
+                    <div class="zone-pill" onclick="setGlobalZone('Hub', this)">Hub</div>
+                </div>
+                <button class="btn btn-accent" onclick="exportData()"><i class="fas fa-file-excel"></i> Download Master Sheet</button>
+            </div>
+        </header>
+
+        <div class="view-container">
+            <div id="v-dash">
+                <div class="kpi-grid">
+                    <div class="kpi-card"><small>Total Enterprises</small><h2 id="kpi-total">0</h2></div>
+                    <div class="kpi-card" style="border-left:4px solid var(--accent);"><small>Production Workforce</small><h2 id="kpi-jobs" style="color:var(--accent)">0</h2></div>
+                    <div class="kpi-card"><small>Actual Investment (M)</small><h2 id="kpi-invest">0 M</h2></div>
+                    <div class="kpi-card"><small>Land Occupied</small><h2 id="kpi-land">0 Ac</h2></div>
+                </div>
+                <div class="panel"><h3>Unit Distribution Status</h3><div style="height:300px;"><canvas id="statusChart"></canvas></div></div>
+            </div>
+
+            <div id="v-ledger" class="hidden">
+                <div class="panel" style="padding:0; overflow:hidden;">
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th class="admin-only">Action</th>
+                                    <th>Zone</th><th>Sr #</th><th>Enterprise Name</th><th>NTN</th><th>SECP No</th><th>Country</th>
+                                    <th>Plot #</th><th>Acres</th><th>Sqft</th><th>Price (M)</th><th>Alottee</th>
+                                    <th>Allotment Date</th><th>Notification Date</th>
+                                    <th>Est. Cost (M)</th><th>Investment (M)</th>
+                                    <th>CD Availed</th><th>CD Date</th><th>CD Amount (Bn)</th><th>CD Machinery</th><th>CD Status</th>
+                                    <th>H1 Turnover (M)</th><th>Yearly Exp (M)</th><th>Exp Exports (M)</th><th>Exports Gen (Bn)</th>
+                                    <th>Est Employment</th><th>Current Jobs</th><th>Local</th><th>Foreign</th><th>Direct</th><th>Indirect</th>
+                                    <th>Status</th><th>% Done</th><th>Const. Start</th><th>Prod. Date</th>
+                                    <th>Gas Req</th><th>Elec Req</th><th>Products</th><th>Capacity</th>
+                                    <th>Contact Person</th><th>Phone</th><th>Address</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ledger-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div id="v-entry" class="hidden">
+                <div class="panel">
+                    <div class="form-grid" id="entry-form">
+                        <div class="section-header">1. General Identity</div>
+                        <input type="hidden" id="f-idx" value="-1">
+                        <div class="form-group"><label>Zone</label>
+                            <select id="f-zone" onchange="updateAutoSerial()"><option value="Bostan">Bostan SEZ</option><option value="Hub">Hub Industrial</option></select>
+                        </div>
+                        <div class="form-group"><label>Serial # (Auto)</label><input type="text" id="f-sr" readonly></div>
+                        <div class="form-group"><label>Name of Enterprises</label><input type="text" id="f-name"></div>
+                        <div class="form-group"><label>NTN</label><input type="text" id="f-ntn"></div>
+                        <div class="form-group"><label>SECP No</label><input type="text" id="f-secp"></div>
+                        <div class="form-group"><label>Country</label><input type="text" id="f-country" value="Pakistan"></div>
+
+                        <div class="section-header">2. Land & Plot Details</div>
+                        <div class="form-group"><label>Plot #</label><input type="text" id="f-plot"></div>
+                        <div class="form-group"><label>Plot Size (Acres)</label><input type="number" step="0.01" id="f-acres" oninput="calcLand(this.value)"></div>
+                        <div class="form-group"><label>Sqft (Auto)</label><input type="text" id="f-sqft" readonly></div>
+                        <div class="form-group"><label>Price (2.5M Fixed)</label><input type="text" id="f-price" readonly></div>
+                        <div class="form-group"><label>Name of Plot Alottee</label><input type="text" id="f-alottee"></div>
+                        <div class="form-group"><label>Date of Land Allotment</label><input type="date" id="f-date-allot"></div>
+                        <div class="form-group"><label>Date of Notification</label><input type="date" id="f-date-notify"></div>
+
+                        <div class="section-header">3. Project Financials</div>
+                        <div class="form-group"><label>Est. Project Cost (Mln)</label><input type="number" id="f-cost-est"></div>
+                        <div class="form-group"><label>Investment so far (Mln)</label><input type="number" id="f-cost-actual"></div>
+                        <div class="form-group"><label>Turnover (Jan-Jun 25) (Mln)</label><input type="number" id="f-turn-h1"></div>
+                        <div class="form-group"><label>Turnover Exp./Year (Mln)</label><input type="number" id="f-turn-yr"></div>
+                        <div class="form-group"><label>Expected Exports (Mln)</label><input type="number" id="f-exp-m"></div>
+                        <div class="form-group"><label>Exports Generated (Bn)</label><input type="number" step="0.01" id="f-exp-bn"></div>
+
+                        <div class="section-header">4. Customs Duty (CD) Information</div>
+                        <div class="form-group"><label>CD Exemption Availed?</label><select id="f-cd-avail"><option value="No">No</option><option value="Yes">Yes</option></select></div>
+                        <div class="form-group"><label>CD Exemption Date</label><input type="date" id="f-cd-date"></div>
+                        <div class="form-group"><label>CD Amount Availed (Bn)</label><input type="number" step="0.01" id="f-cd-amount"></div>
+                        <div class="form-group"><label>Status of CD Case</label><input type="text" id="f-cd-status"></div>
+                        <div class="form-group" style="grid-column: span 2;"><label>Machinery Imported</label><input type="text" id="f-machinery"></div>
+
+                        <div class="section-header">5. Operational Status & Workforce</div>
+                        <div class="form-group"><label>Current Status</label>
+                            <select id="f-status">
+                                <option value="Yet to Commence">Yet to Commence</option>
+                                <option value="Under-Construction">Under-Construction</option>
+                                <option value="In-Production">In-Production</option>
+                            </select>
+                        </div>
+                        <div class="form-group"><label>% Completion (Dec 31, 25)</label><input type="text" id="f-pct"></div>
+                        <div class="form-group"><label>Est. Employment</label><input type="number" id="f-emp-est"></div>
+                        <div class="form-group"><label>Current Total Employment</label><input type="number" id="f-emp-curr"></div>
+                        <div class="form-group"><label>Local Employees</label><input type="number" id="f-emp-local"></div>
+                        <div class="form-group"><label>Foreign Employees</label><input type="number" id="f-emp-foreign"></div>
+                        <div class="form-group"><label>Current Direct Jobs</label><input type="number" id="f-emp-direct"></div>
+                        <div class="form-group"><label>Current Indirect Jobs</label><input type="number" id="f-emp-indirect"></div>
+
+                        <div class="section-header">6. Utilities & Production Details</div>
+                        <div class="form-group" style="grid-column: span 2;"><label>Key Products</label><input type="text" id="f-products"></div>
+                        <div class="form-group"><label>Production Capacity</label><input type="text" id="f-capacity"></div>
+                        <div class="form-group"><label>Gas Requirement</label><input type="text" id="f-gas"></div>
+                        <div class="form-group"><label>Electricity Req.</label><input type="text" id="f-elec"></div>
+                        <div class="form-group"><label>Start of Construction</label><input type="date" id="f-date-start"></div>
+                        <div class="form-group"><label>Commencement Date (Exp)</label><input type="date" id="f-date-prod"></div>
+
+                        <div class="section-header">7. Contact Information</div>
+                        <div class="form-group"><label>Contact Person Name</label><input type="text" id="f-c-name"></div>
+                        <div class="form-group"><label>Contact Number</label><input type="text" id="f-c-phone"></div>
+                        <div class="form-group" style="grid-column: span 2;"><label>Address</label><input type="text" id="f-address"></div>
+                    </div>
+                    <div style="margin-top:20px; display:flex; gap:10px;">
+                        <button class="btn btn-accent" onclick="saveData()">Save Entry</button>
+                        <button class="btn btn-dark" onclick="resetForm()">Reset Form</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        let DB = JSON.parse(localStorage.getItem('BASE_MASTER_DATA')) || [];
+        let globalFilter = "All";
+        let authRole = null;
+
+        function refresh() {
+            localStorage.setItem('BASE_MASTER_DATA', JSON.stringify(DB));
+            const filtered = globalFilter === "All" ? DB : DB.filter(u => u.zone === globalFilter);
+            
+            // KPI LOGIC
+            const productionJobs = filtered.filter(u => u.status === 'In-Production').reduce((a, b) => a + (parseInt(b.emp_curr) || 0), 0);
+            document.getElementById('kpi-total').innerText = filtered.length;
+            document.getElementById('kpi-jobs').innerText = productionJobs.toLocaleString();
+            document.getElementById('kpi-invest').innerText = filtered.reduce((a,b)=>a+(parseFloat(b.cost_actual)||0),0).toLocaleString() + " M";
+            document.getElementById('kpi-land').innerText = filtered.reduce((a,b)=>a+(parseFloat(b.acres)||0),0).toFixed(1) + " Ac";
+
+            // LEDGER FULL FIELD MAPPING
+            document.getElementById('ledger-body').innerHTML = filtered.map((u, i) => `
+                <tr>
+                    <td class="admin-only">
+                        <button onclick="editItem(${DB.indexOf(u)})" style="color:var(--secondary); font-weight:bold; border:none; background:none; cursor:pointer;">Edit</button>
+                        <button onclick="deleteItem(${DB.indexOf(u)})" style="color:var(--danger); font-weight:bold; border:none; background:none; cursor:pointer; margin-left:10px;">Del</button>
+                    </td>
+                    <td><b>${u.zone}</b></td><td>${u.sr}</td><td><b>${u.name}</b></td><td>${u.ntn}</td><td>${u.secp}</td><td>${u.country}</td>
+                    <td>${u.plot}</td><td>${u.acres}</td><td>${u.sqft}</td><td>${u.price}</td><td>${u.alottee}</td>
+                    <td>${u.date_allot}</td><td>${u.date_notify}</td>
+                    <td>${u.cost_est}</td><td>${u.cost_actual}</td>
+                    <td>${u.cd_avail}</td><td>${u.cd_date}</td><td>${u.cd_amount}</td><td>${u.machinery}</td><td>${u.cd_status}</td>
+                    <td>${u.turn_h1}</td><td>${u.turn_yr}</td><td>${u.exp_m}</td><td>${u.exp_bn}</td>
+                    <td>${u.emp_est}</td><td><b>${u.emp_curr}</b></td><td>${u.emp_local}</td><td>${u.emp_foreign}</td><td>${u.emp_direct}</td><td>${u.emp_indirect}</td>
+                    <td><span style="font-weight:bold; color:${u.status==='In-Production'?'green':'#f59e0b'}">${u.status}</span></td>
+                    <td>${u.pct}</td><td>${u.date_start}</td><td>${u.date_prod}</td>
+                    <td>${u.gas}</td><td>${u.elec}</td><td>${u.products}</td><td>${u.capacity}</td>
+                    <td>${u.c_name}</td><td>${u.c_phone}</td><td>${u.address}</td>
+                </tr>
+            `).join('');
+            drawChart(filtered);
+        }
+
+        function handleAuth() {
+            if(!authRole) {
+                const choice = prompt("Zone (Bostan, Hub, Global):"); if(!choice) return;
+                const pass = prompt("PIN:");
+                if(choice.toLowerCase()==='global' && pass==='1234') authRole='Global';
+                else if(choice.toLowerCase()==='bostan' && pass==='1122') authRole='Bostan';
+                else if(choice.toLowerCase()==='hub' && pass==='3344') authRole='Hub';
+                else return alert("Access Denied");
+                
+                document.body.classList.add('admin-active');
+                document.getElementById('btn-login').innerText = "Logout";
+                document.getElementById('auth-status').innerText = "Access: " + authRole.toUpperCase();
+            } else {
+                authRole = null; document.body.classList.remove('admin-active');
+                document.getElementById('btn-login').innerText = "Admin Access";
+                document.getElementById('auth-status').innerText = "";
+            }
+            refresh();
+        }
+
+        function calcLand(ac) {
+            const acres = parseFloat(ac) || 0;
+            document.getElementById('f-sqft').value = (acres * 43560).toLocaleString();
+            document.getElementById('f-price').value = (acres * 2.5).toFixed(2);
+        }
+
+        function saveData() {
+            const z = document.getElementById('f-zone').value;
+            if(authRole !== 'Global' && authRole !== z) return alert("Error: Permission denied for this zone.");
+
+            const idx = parseInt(document.getElementById('f-idx').value);
+            const entry = {};
+            document.querySelectorAll('#entry-form input, #entry-form select').forEach(el => {
+                const id = el.id.replace('f-', '').replace('-', '_');
+                entry[id] = el.value;
+            });
+            entry.zone = z; // Explicitly set zone
+
+            if(idx === -1) DB.push(entry); else DB[idx] = entry;
+            refresh(); resetForm(); alert("Registry Updated");
+        }
+
+        function editItem(i) {
+            const u = DB[i];
+            if(authRole !== 'Global' && authRole !== u.zone) return alert("Unauthorized");
+            document.getElementById('f-idx').value = i;
+            Object.keys(u).forEach(key => {
+                const el = document.getElementById('f-' + key.replace('_', '-'));
+                if(el) el.value = u[key];
+            });
+            showView('v-entry', document.querySelectorAll('.nav-item')[2]);
+        }
+
+        function deleteItem(i) {
+            if(authRole !== 'Global' && authRole !== DB[i].zone) return alert("Unauthorized");
+            if(confirm("Confirm Delete?")) { DB.splice(i,1); refresh(); }
+        }
+
+        function updateAutoSerial() {
+            const z = document.getElementById('f-zone').value;
+            if(parseInt(document.getElementById('f-idx').value) === -1) {
+                const filtered = DB.filter(u => u.zone === z);
+                document.getElementById('f-sr').value = filtered.length + 1;
+            }
+        }
+
+        function showView(id, el) {
+            document.querySelectorAll('.view-container > div').forEach(v => v.classList.add('hidden'));
+            document.getElementById(id).classList.remove('hidden');
+            document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+            el.classList.add('active');
+        }
+
+        function setGlobalZone(z, el) { globalFilter = z; document.querySelectorAll('.zone-pill').forEach(p => p.classList.remove('active')); el.classList.add('active'); refresh(); }
+        function resetForm() { document.querySelectorAll('#entry-form input').forEach(i => i.value = ""); document.getElementById('f-idx').value = "-1"; updateAutoSerial(); }
+        function exportData() { const ws = XLSX.utils.json_to_sheet(DB); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "FullRegistry"); XLSX.writeFile(wb, "BASEZIEC_Master_Registry.xlsx"); }
+        
+        function drawChart(f) {
+            const ctx = document.getElementById('statusChart').getContext('2d');
+            const states = ['In-Production', 'Under-Construction', 'Yet to Commence'];
+            const counts = states.map(s => f.filter(u => u.status === s).length);
+            if(window.ch) window.ch.destroy();
+            window.ch = new Chart(ctx, { type: 'bar', data: { labels: states, datasets: [{ label: 'Enterprises', data: counts, backgroundColor: ['#10b981', '#3b82f6', '#f59e0b'] }] }, options: { maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } } });
+        }
+
+        window.onload = () => { refresh(); updateAutoSerial(); };
+    </script>
+</body>
+</html>
