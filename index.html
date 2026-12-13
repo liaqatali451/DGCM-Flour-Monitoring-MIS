@@ -666,7 +666,7 @@ function historyView(){if(!['DG','Management','District Officer'].includes(me.ro
   const grp=(L,k,v)=>{const g={};for(const x of L){const key=k(x)||'Not recorded';g[key]=(g[key]||0)+v(x)}return Object.entries(g).sort((a,b)=>b[1]-a[1])};
   const byC=grp(W,x=>x.centre,x=>x.mt*1000),byD=grp(F,x=>distName(x.district),x=>x.bags);
   const dates=L=>{const d=L.map(x=>x.date).filter(Boolean).sort();return d.length?fdate(d[0])+' to '+fdate(d.at(-1)):''};
-  return `<div class="ph"><div><h2>History (before WIMS)</h2><p>Records from the registers kept before the portal, imported as they were reported. They are not linked to cases, so they appear here and in the PASSCO stock only, not in case reports.</p></div><div class="row"><button class="btn sec" data-click="xlsHistory">Download Excel</button></div></div>
+  return `<div class="ph"><div><h2>History</h2><p>Wheat dispatched from PASSCO and flour supplied to points of sale, entered from the registers as reported. These records are not linked to cases, so they appear here and in the PASSCO stock, not in case reports.</p></div><div class="row"><button class="btn sec" data-click="xlsHistory">Download Excel</button></div></div>
   <div class="kpis"><div class="kpi"><span>Wheat dispatched from PASSCO</span><b>${tons(wkg)} MT</b><small>${num(W.length)} trips · ${dates(W)}</small></div><div class="kpi gd"><span>Flour supplied to points of sale</span><b>${num(fb)} bags</b><small>${tons(fb*20)} MT · ${num(F.length)} lots · ${dates(F)}</small></div></div>
   ${W.length?`<section class="card"><h2>Wheat dispatched from PASSCO</h2><div class="scroll"><table class="stack"><thead><tr><th>PASSCO centre</th><th class="n">Trips</th><th class="n">MT</th></tr></thead><tbody>${byC.map(([c,kg])=>`<tr><td><b>${esc(c)}</b></td><td class="n">${num(W.filter(x=>(x.centre||'Not recorded')===c).length)}</td><td class="n">${tons(kg)}</td></tr>`).join('')}</tbody></table></div>
    <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">All ${num(W.length)} trips</summary><div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Centre</th><th>District</th><th>Mill</th><th>Vehicle</th><th class="n">MT</th><th>Source</th></tr></thead><tbody>${W.map(x=>`<tr><td>${fdate(x.date)}</td><td>${esc(x.centre)}</td><td>${esc(x.district?distName(x.district):'—')}</td><td>${esc(x.mill||'—')}</td><td>${esc(x.vehicle||'—')}</td><td class="n">${x.mt.toFixed(3)}</td><td style="white-space:normal">${esc(x.source)}</td></tr>`).join('')}</tbody></table></div></details></section>`:''}
@@ -745,7 +745,7 @@ function navItems(){
   if(['DG','AD Dispatch','Dispatch Committee','Accounts Officer','AD Rationing','Management'].includes(me.role))it.push(['challans','Challan register']);
   if(me.role==='DG')it.push(['new','New application']);
   if(['DG','AD Dispatch','Accounts Officer','AD Rationing','Management'].includes(me.role))it.push(['mills','Flour mills']);
-  if(['DG','Management','District Officer'].includes(me.role)&&(db.hist||[]).length)it.push(['history','History (before WIMS)']);
+  if(['DG','Management','District Officer'].includes(me.role)&&(db.hist||[]).length)it.push(['history','History']);
   it.push(['reports','Reports & downloads']);
   if(me.role!=='Point of Sale')it.push(['vehicles','Vehicle register']);
   if(me.role==='DG')it.push(['setup','Setup']);
@@ -808,7 +808,7 @@ setInterval(()=>{const c=document.getElementById('clk');if(c)c.textContent=clock
 const PASSCO=()=>Number(db.passco??57500);
 function passcoBox(){const hw=(db.hist||[]).filter(h=>h.kind==='wheat'),hkg=Math.round(hw.reduce((t,h)=>t+h.mt,0)*1000),tot=PASSCO()*1000,sent=hkg+db.apps.reduce((t,a)=>t+(a.dispatch||[]).reduce((u,d)=>u+(d.wkg||0),0),0),left=Math.max(0,tot-sent),p=tot?Math.min(100,sent/tot*100):0,
   trips=hw.length+db.apps.reduce((t,a)=>t+(a.dispatch||[]).filter(d=>!d.ret).length,0);
-  return `<section class="card passco"><div class="pc-h"><div><span class="pc-k">PASSCO wheat procured</span><b>${num(PASSCO())} MT</b></div><div><span class="pc-k">Dispatched from PASSCO</span><b>${tons(sent)} MT</b><small>${num(trips)} trip${trips===1?'':'s'}${hkg?` · incl. ${tons(hkg)} MT before WIMS (${num(hw.length)} trips)`:''}</small></div><div class="pc-left"><span class="pc-k">Remaining with PASSCO</span><b>${tons(left)} MT</b><small>${(100-p).toFixed(2)}% of procurement</small></div></div><div class="pc-bar" role="img" aria-label="${p.toFixed(1)}% of PASSCO wheat dispatched"><i style="width:${p}%"></i></div></section>`}
+  return `<section class="card passco"><div class="pc-h"><div><span class="pc-k">PASSCO wheat procured</span><b>${num(PASSCO())} MT</b></div><div><span class="pc-k">Dispatched from PASSCO</span><b>${tons(sent)} MT</b><small>${num(trips)} trip${trips===1?'':'s'}</small></div><div class="pc-left"><span class="pc-k">Remaining with PASSCO</span><b>${tons(left)} MT</b><small>${(100-p).toFixed(2)}% of procurement</small></div></div><div class="pc-bar" role="img" aria-label="${p.toFixed(1)}% of PASSCO wheat dispatched"><i style="width:${p}%"></i></div></section>`}
 function dashView(){
   if(me.role==='Management')return mgmtDash();
   const apps=visibleApps(), rows=distRows(), pr=posRows();
@@ -1263,7 +1263,7 @@ const CLICK={
   refresh(){resync().then(()=>toast('Data refreshed'))},
   showPw(d,b){const i=$('#pwIn');const sh=i.type==='password';i.type=sh?'text':'password';b.textContent=sh?'Hide':'Show';b.setAttribute('aria-label',sh?'Hide password':'Show password')},
   toggleMill(d){const m=mill(d.id);m.active=m.active===false;logOnly((m.active?'Activated':'Deactivated')+' mill',m.name);save();render()},
-  xlsHistory(){const H=histRows();xls('WIMS history before WIMS',[['Wheat from PASSCO',H.filter(x=>x.kind==='wheat').map(x=>({'Date':x.date,'PASSCO centre':x.centre,'District':x.district?distName(x.district):'','Mill':x.mill,'Vehicle':x.vehicle,'Wheat (MT)':x.mt,'Source':x.source}))],['Flour to points of sale',H.filter(x=>x.kind==='flour').map(x=>({'Date':x.date,'District':distName(x.district),'Point of sale':x.pos,'Mill':x.mill,'Bags (20 kg)':x.bags,'Flour (MT)':x.bags*20/1000,'Source':x.source}))]])},
+  xlsHistory(){const H=histRows();xls('WIMS history',[['Wheat from PASSCO',H.filter(x=>x.kind==='wheat').map(x=>({'Date':x.date,'PASSCO centre':x.centre,'District':x.district?distName(x.district):'','Mill':x.mill,'Vehicle':x.vehicle,'Wheat (MT)':x.mt,'Source':x.source}))],['Flour to points of sale',H.filter(x=>x.kind==='flour').map(x=>({'Date':x.date,'District':distName(x.district),'Point of sale':x.pos,'Mill':x.mill,'Bags (20 kg)':x.bags,'Flour (MT)':x.bags*20/1000,'Source':x.source}))]])},
   xlsMills(){xls('Flour mills',[['Mills',db.mills.map(m=>({'ID':m.id,'Mill':m.name,'District':distName(m.district),'Registration no.':m.regNo,'Owner':m.owner,'CNIC':m.cnic||'','Mobile':m.phone,'Capacity (MT/day)':m.cap||'','Address':m.address||'','Status':m.active===false?'Inactive':'Active','Applications':db.apps.filter(a=>a.millId===m.id).length}))]])},
   open(d,el,e){if(e.target.closest('a'))return;go('app-'+d.id)},
   filterStage(d){listF={q:'',s:d.s,d:''};go('applications')},
