@@ -702,7 +702,7 @@ function myTasks(){
 }
 function visibleApps(){return me.role==='Point of Sale'?db.apps.filter(a=>allocs(a).some(x=>x.pos===me.pos)):db.apps}
 function hPos(h){const n=(h.pos||'').toLowerCase();return db.pos.find(p=>p.district===h.district&&p.name.toLowerCase()===n)}
-function hDist(){return (db.hist||[]).filter(h=>h.kind==='wheat').map(h=>{const di=dist(h.district);return {h:1,app:'',gp:'',date:h.date,wkg:Math.round(h.mt*1000),wrecKg:0,ro:'',districtId:h.district||'',district:di?.name||'',point:h.centre||di?.point||'',mill:h.mill||'',b20:0,b50:0,kg:0,vt:'',vno:h.vehicle||'',driver:'',status:'Dispatched',recDate:'',recKg:0,short:0,allocKg:0,balKg:0,centre:h.centre}})}
+function hDist(){return (db.hist||[]).filter(h=>h.kind==='wheat').map(h=>{const di=dist(h.district);return {h:1,app:'',gp:'',date:h.date,wkg:Math.round(h.mt*1000),wrecKg:0,ro:'',districtId:h.district||'',district:di?.name||'District not recorded',point:h.centre||di?.point||'',mill:h.mill||'',b20:0,b50:0,kg:Math.round(h.mt*1000*RATIO()/100),vt:'',vno:h.vehicle||'',driver:'',status:'Dispatched',recDate:'',recKg:0,short:0,allocKg:0,balKg:0,centre:h.centre}})}
 function hPosR(){return (db.hist||[]).filter(h=>h.kind==='flour').map(h=>{const di=dist(h.district),p=hPos(h),kg=h.bags*20;return {h:1,app:'',gp:'',dgp:'',date:h.date,districtId:h.district,district:di?.name||'',posId:p?.id||('~'+h.district+'|'+h.pos),pos:p?.name||h.pos,location:p?.address||h.pos,ptype:p?.type||'',mill:h.mill||'',b20:h.bags,b50:0,kg,vt:'',vno:'',driver:'',status:'Delivered',recDate:h.date,recKg:kg,short:0,distKg:0,balKg:0,value:0}})}
 function distRows(){
   const out=hDist();
@@ -826,12 +826,13 @@ function dashView(){
   const chAmt=apps.reduce((s,a)=>s+(a.challan?.amount||0),0);
   const tasks=myTasks();
   after.push(()=>{
-    const byD={};(rows.length?rows:pr).forEach(r=>byD[r.district]=(byD[r.district]||0)+r.kg);
+    const byD={};rows.filter(r=>!r.h).forEach(r=>byD[r.district]=(byD[r.district]||0)+r.kg);pr.filter(r=>r.h).forEach(r=>byD[r.district]=(byD[r.district]||0)+r.kg);if(!Object.keys(byD).length)pr.forEach(r=>byD[r.district]=(byD[r.district]||0)+r.kg);
     const dk=Object.entries(byD).sort((a,b)=>b[1]-a[1]).slice(0,10);
     bar('cD',dk.map(x=>x[0]),dk.map(x=>+(x[1]/1000).toFixed(2)),'Flour dispatched (MT)',true);
     const wk={};rows.forEach(r=>{const k=r.date.slice(0,7);wk[k]=wk[k]||[0,0];wk[k][0]+=r.kg});pr.forEach(r=>{if(!r.recDate)return;const k=r.recDate.slice(0,7);wk[k]=wk[k]||[0,0];wk[k][1]+=r.recKg});
-    const ks=Object.keys(wk).sort();
-    line('cT',ks.map(k=>fdate(k+'-01').slice(3)),[{label:'Expected flour from wheat dispatched (MT)',data:ks.map(k=>+(wk[k][0]/1000).toFixed(2))},{label:'Delivered at points of sale (MT)',data:ks.map(k=>+(wk[k][1]/1000).toFixed(2))}]);
+    let ks=Object.keys(wk).sort(),lab=ks.map(k=>fdate(k+'-01').slice(3));
+    if(ks.length<2){const dy={};rows.filter(r=>r.date).forEach(r=>{(dy[r.date]=dy[r.date]||[0,0])[0]+=r.kg});pr.forEach(r=>{if(r.recDate)(dy[r.recDate]=dy[r.recDate]||[0,0])[1]+=r.recKg});for(const k in wk)delete wk[k];Object.assign(wk,dy);ks=Object.keys(wk).sort();lab=ks.map(k=>fdate(k).slice(0,6))}
+    line('cT',lab,[{label:'Expected flour from wheat dispatched (MT)',data:ks.map(k=>+(wk[k][0]/1000).toFixed(2))},{label:'Delivered at points of sale (MT)',data:ks.map(k=>+(wk[k][1]/1000).toFixed(2))}]);
   });
   return `<div class="ph"><div><h2>${esc(greet())}, ${esc(String(me.name).split(',')[0])}</h2><p>${fdate(today())} · Flour distribution across ${db.districts.length} districts and ${db.pos.filter(p=>p.active).length} points of sale</p></div>${me.role==='DG'?'<a class="btn gold" href="#new">+ New application</a>':''}</div>
   ${me.role==='DG'?passcoBox():''}
@@ -849,7 +850,7 @@ function dashView(){
    <div class="flow">${FLOW.map(s=>`<div data-click="filterStage" data-s="${s}" role="button" tabindex="0"><b>${num(cnt(s))}</b>${SHORT[s]}</div>`).join('')}</div></section>
   ${me.role==='AD Rationing'?(()=>{const rows=qualRows(),seen=getSeen(),nu=rows.filter(r=>repT(r.d)>seen).length;return `<section class="card"><div class="ph" style="margin-bottom:10px"><h2 style="font-size:19px">${nu?`New quality reports (${nu})`:'Latest quality reports'}</h2><a href="#quality">Open all quality reports</a></div>${rows.length?`<div class="scroll"><table class="stack"><thead><tr><th>Received</th><th>Case</th><th>District</th><th>Quality</th><th class="n">Received (kg)</th><th class="n">Short (kg)</th><th>Checked by</th></tr></thead><tbody>${rows.slice(0,8).map(({a,d})=>`<tr class="clk${repT(d)>seen?' new':''}" data-click="open" data-id="${esc(a.id)}"><td>${fdate(d.rec.date)}${repT(d)>seen?' <span class="bdg DG">New</span>':''}</td><td><a href="#app-${esc(a.id)}">${esc(a.id)}</a></td><td>${esc(distName(d.district))}</td><td><span class="bdg ${d.rec.quality==='Below standard'?'REJ':d.rec.quality==='Good'?'':'DG'}">${esc(d.rec.quality||'—')}</span></td><td class="n">${num(d.rec.kg)}</td><td class="n">${num(d.kg-d.rec.kg)}</td><td>${esc(byName(d.rec.by))}</td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">No quality reports yet. They appear here automatically when a District AD checks a delivery.</p>'}</section>`})():''}
   ${!['Management','Accounts Officer','AD Rationing'].includes(me.role)?`<section class="card"><div class="ph" style="margin-bottom:10px"><h2 style="font-size:19px">Waiting for your action (${tasks.length})</h2><a href="#tasks">See all</a></div>${appTable(tasks.slice(0,6),true)||'<p class="muted">Nothing is waiting for you right now.</p>'}</section>`:''}
-  <div class="grid2"><section class="card"><h2>Flour dispatched by district (MT)</h2><div class="chart"><canvas id="cD"></canvas></div></section><section class="card"><h2>Monthly: to districts and delivered</h2><div class="chart"><canvas id="cT"></canvas></div></section></div>
+  <div class="grid2"><section class="card"><h2>Flour dispatched by district (MT)</h2><div class="chart"><canvas id="cD"></canvas></div></section><section class="card"><h2>Over time: to districts and delivered</h2><div class="chart"><canvas id="cT"></canvas></div></section></div>
   <section class="card"><h2>${isDG()?'Recent activity':'My recent activity'}</h2><div class="hist">${(myLog().length?'':'<p class="muted">You have no recorded actions yet.</p>')+myLog().slice(0,8).map(l=>`<div><b>${esc(l.action)}</b> ${l.app?`· <a href="#app-${esc(l.app)}">${esc(l.app)}</a>`:''}<small>${esc(fdate(l.t))} · ${esc(l.name)} (${esc(rn(l.role))})${l.remarks?' · '+esc(l.remarks):''}</small></div>`).join('')}</div></section>`;
 }
 
@@ -865,7 +866,7 @@ const PER=[['today','Today'],['week','This week'],['month','This month'],['year'
 function mgmtDash(){
   if(mper!=='custom'){const [f,t]=perRange(mper);rf.from=f;rf.to=t}
   const D=repD(),P=repP(),BD=byDistrict(D,P);
-  const wKgReq=[...new Set(D.map(r=>r.app))].reduce((t,id)=>t+wKg(appBy(id)||{}),0),wsent=SUM(D,'wkg'),sent=SUM(D,'kg'),recv=SUM(D,'recKg'),alloc=SUM(P,'kg'),deliv=SUM(P,'recKg'),distr=SUM(P,'distKg');
+  const wKgReq=[...new Set(D.map(r=>r.app))].reduce((t,id)=>t+wKg(appBy(id)||{}),0),wsent=SUM(D,'wkg'),sent=SUM(D.filter(r=>!r.h),'kg'),recv=SUM(D,'recKg'),alloc=SUM(P,'kg'),deliv=SUM(P,'recKg'),distr=SUM(P,'distKg');
   const inDist=recv-SUM(P.filter(r=>!r.h),'kg'), inPos=SUM(P,'balKg'), inTr=D.filter(r=>!r.wrecKg&&!r.h).reduce((s,r)=>s+r.wkg,0);
   const apps=visibleApps().filter(a=>!rf.d||(a.dispatch||[]).some(d=>d.district===rf.d));
   const late=apps.filter(a=>pendDays(a)>LATE_DAYS&&!['DEL','REJ'].includes(a.status));
