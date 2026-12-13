@@ -547,7 +547,7 @@ const pct=(x,w)=>w?(x/w*100).toLocaleString('en-PK',{maximumFractionDigits:1})+'
 function splitHtml(kg,bran,w){const r=RATIO();let h=`Flour: <b>${num(kg)} kg</b> (${tons(kg)} MT)`;
   if(w){const ef=Math.round(w*r/100);h+=`<br><span class="muted" style="font-weight:500;font-size:14px">From ${tons(w)} MT wheat at ${r}% extraction → expected about ${num(ef)} kg flour · actual ${pct(kg,w)}</span>`}return h}
 
-function load(){db={v:2,ratio:70,districts:[],pos:[],mills:[],users:[],apps:[],log:[],notices:[],reads:[],seq:0};snap={}}
+function load(){db={v:2,hist:[],ratio:70,districts:[],pos:[],mills:[],users:[],apps:[],log:[],notices:[],reads:[],seq:0};snap={}}
 function save(){saving=saving.then(push).catch(e=>{console.error(e);toast(errMsg(e),'err');return resync()});return saving}
 /* ---------- Supabase data layer ---------- */
 const errMsg=e=>{const m=(e&&(e.message||e.error_description||e.msg))||String(e);if(/Could not find the function|schema cache/i.test(m))return 'The database needs the latest update: run supabase_setup.sql again in Supabase → SQL Editor';if(/apps_challan_norm_uq|challan_no_uq/.test(m))return 'Not saved: this challan / bank draft number is already used in another case';return /JWT|session|token/i.test(m)?'Your session has ended. Please log in again.':'Not saved: '+m};
@@ -563,10 +563,13 @@ const noticeFrom=r=>({id:r.id,title:r.title,message:r.message,all:r.target_all,d
 const userFrom=r=>({id:r.id,u:r.username,name:r.role==='Management'&&/^Management\s*\(/.test(r.name||'')?'Management':r.name,phone:r.phone||'',role:r.role,district:r.district_id||undefined,pos:r.pos_id||undefined,active:r.active});
 const logFrom=r=>({t:fmtTs(r.t),u:r.username,name:r.name,role:r.role,app:r.app_id||'',action:r.action,remarks:r.remarks||'',_r:1});
 async function q(p){const {data,error}=await p;if(error)throw error;return data}
+async function qs(p){try{const {data,error}=await p;return error?[]:(data||[])}catch(e){return []}}
+const histFrom=r=>({id:r.id,kind:r.kind,date:r.rec_date||'',district:r.district_id||'',centre:r.centre||'',mill:r.mill||'',pos:r.pos||'',mt:+r.mt||0,bags:+r.bags||0,vehicle:r.vehicle||'',source:r.source||''});
 function snapAll(){snap={};for(const k in MAP)for(const o of db[k])snap[k+':'+o.id]=JSON.stringify(o);snap.ratio=db.ratio;snap.passco=db.passco}
 async function pull(){
+  const hp=qs(sb.from('history_records').select('*').order('rec_date').range(0,19999));
   const [d,p,m,a,l,st,u,nt,nr]=await Promise.all([q(sb.from('districts').select('*').order('name')),q(sb.from('points_of_sale').select('*').order('created_at')),q(sb.from('mills').select('*').order('created_at')),q(sb.from('applications').select('*').order('created_at',{ascending:false})),q(sb.from('activity_log').select('*').order('t',{ascending:false}).limit(1000)),q(sb.from('settings').select('*')),q(sb.from('profiles').select('*').order('username')),q(sb.from('notices').select('*').order('created_at',{ascending:false}).limit(300)).catch(()=>[]),q(sb.from('notice_reads').select('*')).catch(()=>[])]);
-  db={v:2,schema:Number(st.find(x=>x.key==='schema_version')?.value??0),ratio:Number(st.find(x=>x.key==='flour_ratio')?.value??70),passco:Number(st.find(x=>x.key==='passco_total')?.value??57500),districts:d.map(MAP.districts.from),pos:p.map(MAP.pos.from),mills:m.map(MAP.mills.from),apps:a.map(MAP.apps.from),log:l.map(logFrom),users:u.map(userFrom),notices:(nt||[]).map(noticeFrom),reads:nr||[],seq:0};
+  db={v:2,schema:Number(st.find(x=>x.key==='schema_version')?.value??0),ratio:Number(st.find(x=>x.key==='flour_ratio')?.value??70),passco:Number(st.find(x=>x.key==='passco_total')?.value??57500),districts:d.map(MAP.districts.from),pos:p.map(MAP.pos.from),mills:m.map(MAP.mills.from),apps:a.map(MAP.apps.from),log:l.map(logFrom),users:u.map(userFrom),notices:(nt||[]).map(noticeFrom),reads:nr||[],hist:(await hp).map(histFrom),seq:0};
   snapAll();
 }
 async function push(){
@@ -615,7 +618,7 @@ async function createLogin(u,pw,name,role,district,pos,phone){
     db.log.unshift({t:stamp(),u:me.u,name:me.name,role:me.role,app:'',action:'Created login',remarks:u+' ('+role+')',_r:1})}
 }
 const isDG=()=>me?.role==='DG';
-const DB_NEED=14,DB_MSG='The portal database is not up to date. Please ask the DG to run the latest supabase_setup.sql once in Supabase (SQL Editor → Run), then try again.';
+const DB_NEED=16,DB_MSG='The portal database is not up to date. Please ask the DG to run the latest supabase_setup.sql once in Supabase (SQL Editor → Run), then try again.';
 function dbOk(){need((db.schema||0)>=DB_NEED,DB_MSG)}
 function upErr(error,what){if(!error)return;if(/row-level security|not found|bucket/i.test(error.message||''))throw new Error(DB_MSG);throw new Error(what+(error.message?': '+error.message:''))}
 const byName=n=>isDG()||!n||n===me?.name?(n||''):'—'; // other officers' names only for the DG
@@ -655,6 +658,20 @@ function millStock(){if(!['District Officer','DG'].includes(me?.role))return [];
   for(const a of db.apps)(a.dispatch||[]).forEach((d,i)=>{if(d.ret||!d.rec||(me.role==='District Officer'&&d.district!==me.district))return;const b=stockOf(d)[0];if(b<=0)return;
     const mid=d.millId||a.millId,m=mill(mid),k=mid+'|'+d.district;(by[k]=by[k]||{key:k,millId:mid,name:m?.name||mid,district:d.district,bags:0,lots:[]});by[k].bags+=b;by[k].lots.push({a,i,d,b,date:d.rec.date})});
   return Object.values(by).map(x=>({...x,lots:x.lots.sort((p,q)=>String(p.date).localeCompare(String(q.date)))})).sort((p,q)=>p.name.localeCompare(q.name))}
+
+/* ================= History before WIMS (imported registers) ================= */
+function histRows(){const h=db.hist||[];return me.role==='District Officer'?h.filter(x=>x.district===me.district):h}
+function historyView(){if(!['DG','Management','District Officer'].includes(me.role))return '<section class="card"><p class="muted" style="margin:0">Not available for this login.</p></section>';
+  const H=histRows(),W=H.filter(x=>x.kind==='wheat'),F=H.filter(x=>x.kind==='flour'),wkg=Math.round(W.reduce((t,x)=>t+x.mt,0)*1000),fb=F.reduce((t,x)=>t+x.bags,0);
+  const grp=(L,k,v)=>{const g={};for(const x of L){const key=k(x)||'Not recorded';g[key]=(g[key]||0)+v(x)}return Object.entries(g).sort((a,b)=>b[1]-a[1])};
+  const byC=grp(W,x=>x.centre,x=>x.mt*1000),byD=grp(F,x=>distName(x.district),x=>x.bags);
+  const dates=L=>{const d=L.map(x=>x.date).filter(Boolean).sort();return d.length?fdate(d[0])+' to '+fdate(d.at(-1)):''};
+  return `<div class="ph"><div><h2>History (before WIMS)</h2><p>Records from the registers kept before the portal, imported as they were reported. They are not linked to cases, so they appear here and in the PASSCO stock only, not in case reports.</p></div><div class="row"><button class="btn sec" data-click="xlsHistory">Download Excel</button></div></div>
+  <div class="kpis"><div class="kpi"><span>Wheat dispatched from PASSCO</span><b>${tons(wkg)} MT</b><small>${num(W.length)} trips · ${dates(W)}</small></div><div class="kpi gd"><span>Flour supplied to points of sale</span><b>${num(fb)} bags</b><small>${tons(fb*20)} MT · ${num(F.length)} lots · ${dates(F)}</small></div></div>
+  ${W.length?`<section class="card"><h2>Wheat dispatched from PASSCO</h2><div class="scroll"><table class="stack"><thead><tr><th>PASSCO centre</th><th class="n">Trips</th><th class="n">MT</th></tr></thead><tbody>${byC.map(([c,kg])=>`<tr><td><b>${esc(c)}</b></td><td class="n">${num(W.filter(x=>(x.centre||'Not recorded')===c).length)}</td><td class="n">${tons(kg)}</td></tr>`).join('')}</tbody></table></div>
+   <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">All ${num(W.length)} trips</summary><div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Centre</th><th>District</th><th>Mill</th><th>Vehicle</th><th class="n">MT</th><th>Source</th></tr></thead><tbody>${W.map(x=>`<tr><td>${fdate(x.date)}</td><td>${esc(x.centre)}</td><td>${esc(x.district?distName(x.district):'—')}</td><td>${esc(x.mill||'—')}</td><td>${esc(x.vehicle||'—')}</td><td class="n">${x.mt.toFixed(3)}</td><td style="white-space:normal">${esc(x.source)}</td></tr>`).join('')}</tbody></table></div></details></section>`:''}
+  ${F.length?`<section class="card"><h2>Flour supplied to points of sale</h2><div class="scroll"><table class="stack"><thead><tr><th>District</th><th class="n">Lots</th><th class="n">Bags (20 kg)</th><th class="n">MT</th></tr></thead><tbody>${byD.map(([d,b])=>`<tr><td><b>${esc(d)}</b></td><td class="n">${num(F.filter(x=>distName(x.district)===d).length)}</td><td class="n">${num(b)}</td><td class="n">${tons(b*20)}</td></tr>`).join('')}</tbody></table></div>
+   <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">All ${num(F.length)} lots</summary><div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>District</th><th>Point of sale</th><th>Mill</th><th class="n">Bags (20 kg)</th><th class="n">MT</th><th>Source</th></tr></thead><tbody>${F.map(x=>`<tr><td>${fdate(x.date)}</td><td>${esc(distName(x.district))}</td><td>${esc(x.pos)}</td><td>${esc(x.mill)}</td><td class="n">${num(x.bags)}</td><td class="n">${tons(x.bags*20)}</td><td style="white-space:normal">${esc(x.source)}</td></tr>`).join('')}</tbody></table></div></details></section>`:''}`}
 
 /* ================= District AD: points of sale and their logins ================= */
 function posLoginsView(){const di=me.role==='District Officer'?me.district:'',list=db.pos.filter(p=>!di||p.district===di).sort((a,b)=>a.name.localeCompare(b.name));
@@ -713,6 +730,7 @@ function route(){
   editing='';pendingRender=false;render();window.scrollTo(0,0);
 }
 const ICO={dashboard:'M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11',applications:'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h8',new:'M12 5v14M5 12h14',mills:'M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6',reports:'M4 20V10M10 20V4M16 20v-8M22 20H2',vehicles:'M1 6h14v10H1zM15 10h4l3 3v3h-7M5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',setup:'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 9 19.4a1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 3.5 14H3a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 4.6 9a1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.6 1.6 0 0 0 9 4.6V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z',audit:'M12 8v4l3 3M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z',password:'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',notices:'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',quality:'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4',challans:'M4 2h16v20l-3-2-3 2-2-2-2 2-3-2-3 2zM8 7h8M8 11h8M8 15h5'};
+ICO.history='M12 8v4l3 2M3.05 11a9 9 0 1 1 .5 4M3 4v5h5';
 ICO.poslogins='M3 9l1.5-5h15L21 9M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0M5 12v9h14v-9';
 ICO.send='M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z';
 const ico=k=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICO[k]||''}"/></svg>`;
@@ -727,6 +745,7 @@ function navItems(){
   if(['DG','AD Dispatch','Dispatch Committee','Accounts Officer','AD Rationing','Management'].includes(me.role))it.push(['challans','Challan register']);
   if(me.role==='DG')it.push(['new','New application']);
   if(['DG','AD Dispatch','Accounts Officer','AD Rationing','Management'].includes(me.role))it.push(['mills','Flour mills']);
+  if(['DG','Management','District Officer'].includes(me.role)&&(db.hist||[]).length)it.push(['history','History (before WIMS)']);
   it.push(['reports','Reports & downloads']);
   if(me.role!=='Point of Sale')it.push(['vehicles','Vehicle register']);
   if(me.role==='DG')it.push(['setup','Setup']);
@@ -744,7 +763,7 @@ function render(){
   {const hd=document.getElementById('hdrDate');if(hd)hd.textContent=new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'})}
   if(!me){root.innerHTML=loginView();return}
   const v=view;
-  const body=({dashboard:dashView,tasks:tasksView,send:sendView,poslogins:posLoginsView,applications:appsView,new:newView,mills:millsView,challans:challanView,quality:qualityView,notices:noticesView,app:detailView,reports:reportsView,vehicles:vehView,setup:setupView,audit:auditView,password:pwView}[v]||dashView)();
+  const body=({dashboard:dashView,tasks:tasksView,send:sendView,poslogins:posLoginsView,history:historyView,applications:appsView,new:newView,mills:millsView,challans:challanView,quality:qualityView,notices:noticesView,app:detailView,reports:reportsView,vehicles:vehView,setup:setupView,audit:auditView,password:pwView}[v]||dashView)();
   root.innerHTML=`<div class="shell"><nav class="side" aria-label="Main"><div class="who"><i class="av">${esc((me.name||'?').split(/\s+/).filter(w=>/^[A-Za-z]/.test(w)).slice(0,2).map(w=>w[0]).join('').toUpperCase())}</i><div><b>${esc(me.name)}</b><span>${esc(rn(me.role))}${me.pos?' · '+esc(distName(pos(me.pos)?.district)):''}${me.district?' · '+esc(distName(me.district)):''}</span></div></div><div class="nav">${navItems().map(([k,l,c])=>`<a href="#${k}" class="${(v===k||(v==='app'&&k==='applications'))?'on':''}"><span class="ni">${ico(k)}${l}</span>${c?`<span class="cnt">${c}</span>`:''}</a>`).join('')}</div><button class="btn sec out" data-click="refresh">Refresh data</button><button class="btn sec out" data-click="logout">Log out</button><p class="ver">Version ${APP_VERSION}</p></nav><main>${isDG()&&(db.schema||0)<DB_NEED?'<div class="dbwarn" role="alert"><b>Database update needed.</b> Run the latest <code>supabase_setup.sql</code> once in Supabase → SQL Editor → Run. Until then, uploads by District ADs and Field Staff may be refused. Your records are safe.</div>':''}${v==='dashboard'?'':`<div class="backbar"><button class="btn sec sm back" data-click="goBack" aria-label="Back to the previous page"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Back</button></div>`}${body}</main></div>`;
   after.forEach(f=>f());after=[];
   if(me?.role==='District Officer')setTimeout(showNoticePopup,400);
@@ -787,9 +806,9 @@ setInterval(()=>{const c=document.getElementById('clk');if(c)c.textContent=clock
 
 /* PASSCO wheat stock: procured total, less wheat dispatched by the Dispatch Committee (returned wheat goes back to stock) */
 const PASSCO=()=>Number(db.passco??57500);
-function passcoBox(){const tot=PASSCO()*1000,sent=db.apps.reduce((t,a)=>t+(a.dispatch||[]).reduce((u,d)=>u+(d.wkg||0),0),0),left=Math.max(0,tot-sent),p=tot?Math.min(100,sent/tot*100):0,
-  trips=db.apps.reduce((t,a)=>t+(a.dispatch||[]).filter(d=>!d.ret).length,0);
-  return `<section class="card passco"><div class="pc-h"><div><span class="pc-k">PASSCO wheat procured</span><b>${num(PASSCO())} MT</b></div><div><span class="pc-k">Dispatched by Dispatch Committee</span><b>${tons(sent)} MT</b><small>${num(trips)} trip${trips===1?'':'s'}</small></div><div class="pc-left"><span class="pc-k">Remaining with PASSCO</span><b>${tons(left)} MT</b><small>${(100-p).toFixed(2)}% of procurement</small></div></div><div class="pc-bar" role="img" aria-label="${p.toFixed(1)}% of PASSCO wheat dispatched"><i style="width:${p}%"></i></div></section>`}
+function passcoBox(){const hw=(db.hist||[]).filter(h=>h.kind==='wheat'),hkg=Math.round(hw.reduce((t,h)=>t+h.mt,0)*1000),tot=PASSCO()*1000,sent=hkg+db.apps.reduce((t,a)=>t+(a.dispatch||[]).reduce((u,d)=>u+(d.wkg||0),0),0),left=Math.max(0,tot-sent),p=tot?Math.min(100,sent/tot*100):0,
+  trips=hw.length+db.apps.reduce((t,a)=>t+(a.dispatch||[]).filter(d=>!d.ret).length,0);
+  return `<section class="card passco"><div class="pc-h"><div><span class="pc-k">PASSCO wheat procured</span><b>${num(PASSCO())} MT</b></div><div><span class="pc-k">Dispatched from PASSCO</span><b>${tons(sent)} MT</b><small>${num(trips)} trip${trips===1?'':'s'}${hkg?` · incl. ${tons(hkg)} MT before WIMS (${num(hw.length)} trips)`:''}</small></div><div class="pc-left"><span class="pc-k">Remaining with PASSCO</span><b>${tons(left)} MT</b><small>${(100-p).toFixed(2)}% of procurement</small></div></div><div class="pc-bar" role="img" aria-label="${p.toFixed(1)}% of PASSCO wheat dispatched"><i style="width:${p}%"></i></div></section>`}
 function dashView(){
   if(me.role==='Management')return mgmtDash();
   const apps=visibleApps(), rows=distRows(), pr=posRows();
@@ -1244,6 +1263,7 @@ const CLICK={
   refresh(){resync().then(()=>toast('Data refreshed'))},
   showPw(d,b){const i=$('#pwIn');const sh=i.type==='password';i.type=sh?'text':'password';b.textContent=sh?'Hide':'Show';b.setAttribute('aria-label',sh?'Hide password':'Show password')},
   toggleMill(d){const m=mill(d.id);m.active=m.active===false;logOnly((m.active?'Activated':'Deactivated')+' mill',m.name);save();render()},
+  xlsHistory(){const H=histRows();xls('WIMS history before WIMS',[['Wheat from PASSCO',H.filter(x=>x.kind==='wheat').map(x=>({'Date':x.date,'PASSCO centre':x.centre,'District':x.district?distName(x.district):'','Mill':x.mill,'Vehicle':x.vehicle,'Wheat (MT)':x.mt,'Source':x.source}))],['Flour to points of sale',H.filter(x=>x.kind==='flour').map(x=>({'Date':x.date,'District':distName(x.district),'Point of sale':x.pos,'Mill':x.mill,'Bags (20 kg)':x.bags,'Flour (MT)':x.bags*20/1000,'Source':x.source}))]])},
   xlsMills(){xls('Flour mills',[['Mills',db.mills.map(m=>({'ID':m.id,'Mill':m.name,'District':distName(m.district),'Registration no.':m.regNo,'Owner':m.owner,'CNIC':m.cnic||'','Mobile':m.phone,'Capacity (MT/day)':m.cap||'','Address':m.address||'','Status':m.active===false?'Inactive':'Active','Applications':db.apps.filter(a=>a.millId===m.id).length}))]])},
   open(d,el,e){if(e.target.closest('a'))return;go('app-'+d.id)},
   filterStage(d){listF={q:'',s:d.s,d:''};go('applications')},
