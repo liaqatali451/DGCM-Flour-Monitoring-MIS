@@ -659,18 +659,17 @@ function millStock(){if(!['District Officer','DG'].includes(me?.role))return [];
     const mid=d.millId||a.millId,m=mill(mid),k=mid+'|'+d.district;(by[k]=by[k]||{key:k,millId:mid,name:m?.name||mid,district:d.district,bags:0,lots:[]});by[k].bags+=b;by[k].lots.push({a,i,d,b,date:d.rec.date})});
   return Object.values(by).map(x=>({...x,lots:x.lots.sort((p,q)=>String(p.date).localeCompare(String(q.date)))})).sort((p,q)=>p.name.localeCompare(q.name))}
 
-/* ================= History before WIMS (imported registers) ================= */
-function oldRecBox(f){let H=histRows();if(f){H=H.filter(x=>(!f.d||x.district===f.d)&&(!f.from||x.date>=f.from)&&(!f.to||x.date<=f.to))}
-  if(!H.length)return '';const W=H.filter(x=>x.kind==='wheat'),F=H.filter(x=>x.kind==='flour'),wkg=Math.round(W.reduce((t,x)=>t+x.mt,0)*1000),fb=F.reduce((t,x)=>t+x.bags,0);
-  return `<section class="card oldrec"><div class="ph" style="margin-bottom:10px"><div><h2 style="font-size:19px">Old records (approved by the DG)</h2><p class="muted" style="margin:2px 0 0">Wheat and atta recorded before cases were entered in the portal</p></div><a href="#history">Open old records</a></div>
-   <div class="kpis" style="margin:0">${W.length?`<div class="kpi"><span>Wheat dispatched from PASSCO</span><b>${tons(wkg)} MT</b><small>${num(W.length)} trips</small></div>`:''}${F.length?`<div class="kpi gd"><span>Atta supplied to points of sale</span><b>${num(fb)} bags</b><small>${tons(fb*20)} MT · ${num(F.length)} supplies</small></div>`:''}</div></section>`}
+/* ================= Wheat & atta register ================= */
+function hSum(f){let H=histRows();if(f)H=H.filter(x=>(!f.d||x.district===f.d)&&(!f.from||x.date>=f.from)&&(!f.to||x.date<=f.to));
+  const W=H.filter(x=>x.kind==='wheat'),F=H.filter(x=>x.kind==='flour');
+  return {W,F,wkg:Math.round(W.reduce((t,x)=>t+x.mt,0)*1000),fkg:F.reduce((t,x)=>t+x.bags*20,0)}}
 function histRows(){const h=db.hist||[];return me.role==='District Officer'?h.filter(x=>x.district===me.district):h}
 function historyView(){if(!['DG','Management','District Officer'].includes(me.role))return '<section class="card"><p class="muted" style="margin:0">Not available for this login.</p></section>';
   const H=histRows(),W=H.filter(x=>x.kind==='wheat'),F=H.filter(x=>x.kind==='flour'),wkg=Math.round(W.reduce((t,x)=>t+x.mt,0)*1000),fb=F.reduce((t,x)=>t+x.bags,0);
   const grp=(L,k,v)=>{const g={};for(const x of L){const key=k(x)||'Not recorded';g[key]=(g[key]||0)+v(x)}return Object.entries(g).sort((a,b)=>b[1]-a[1])};
   const byC=grp(W,x=>x.centre,x=>x.mt*1000),byD=grp(F,x=>distName(x.district),x=>x.bags);
   const dates=L=>{const d=L.map(x=>x.date).filter(Boolean).sort();return d.length?fdate(d[0])+' to '+fdate(d.at(-1)):''};
-  return `<div class="ph"><div><h2>Old records</h2><p>Wheat dispatched from PASSCO and atta supplied to points of sale, entered from the registers with the approval of the DG. They are shown on the dashboards and deducted from the PASSCO stock. They are not linked to cases, so they are not part of case reports.</p></div><div class="row"><button class="btn sec" data-click="xlsHistory">Download Excel</button></div></div>
+  return `<div class="ph"><div><h2>Wheat &amp; atta register</h2><p>Wheat dispatched from PASSCO trip by trip, and atta supplied to each point of sale, by date.</p></div><div class="row"><button class="btn sec" data-click="xlsHistory">Download Excel</button></div></div>
   <div class="kpis"><div class="kpi"><span>Wheat dispatched from PASSCO</span><b>${tons(wkg)} MT</b><small>${num(W.length)} trips · ${dates(W)}</small></div><div class="kpi gd"><span>Atta supplied to points of sale</span><b>${num(fb)} bags</b><small>${tons(fb*20)} MT · ${num(F.length)} lots · ${dates(F)}</small></div></div>
   ${W.length?`<section class="card"><h2>Wheat dispatched from PASSCO</h2><div class="scroll"><table class="stack"><thead><tr><th>PASSCO centre</th><th class="n">Trips</th><th class="n">MT</th></tr></thead><tbody>${byC.map(([c,kg])=>`<tr><td><b>${esc(c)}</b></td><td class="n">${num(W.filter(x=>(x.centre||'Not recorded')===c).length)}</td><td class="n">${tons(kg)}</td></tr>`).join('')}</tbody></table></div>
    <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">All ${num(W.length)} trips</summary><div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Centre</th><th>District</th><th>Mill</th><th>Vehicle</th><th class="n">MT</th><th>Source</th></tr></thead><tbody>${W.map(x=>`<tr><td>${fdate(x.date)}</td><td>${esc(x.centre)}</td><td>${esc(x.district?distName(x.district):'—')}</td><td>${esc(x.mill||'—')}</td><td>${esc(x.vehicle||'—')}</td><td class="n">${x.mt.toFixed(3)}</td><td style="white-space:normal">${esc(x.source)}</td></tr>`).join('')}</tbody></table></div></details></section>`:''}
@@ -749,7 +748,7 @@ function navItems(){
   if(['DG','AD Dispatch','Dispatch Committee','Accounts Officer','AD Rationing','Management'].includes(me.role))it.push(['challans','Challan register']);
   if(me.role==='DG')it.push(['new','New application']);
   if(['DG','AD Dispatch','Accounts Officer','AD Rationing','Management'].includes(me.role))it.push(['mills','Flour mills']);
-  if(['DG','Management','District Officer'].includes(me.role)&&(db.hist||[]).length)it.push(['history','Old records']);
+  if(['DG','Management','District Officer'].includes(me.role)&&(db.hist||[]).length)it.push(['history','Wheat & atta register']);
   it.push(['reports','Reports & downloads']);
   if(me.role!=='Point of Sale')it.push(['vehicles','Vehicle register']);
   if(me.role==='DG')it.push(['setup','Setup']);
@@ -823,24 +822,23 @@ function dashView(){
   const late=apps.filter(a=>pendDays(a)>LATE_DAYS).length;
   const fin=['DG','Accounts Officer','Management'].includes(me.role);
   const chAmt=apps.reduce((s,a)=>s+(a.challan?.amount||0),0);
-  const tasks=myTasks();
+  const tasks=myTasks(), HS=hSum();
   after.push(()=>{
-    const byD={};(rows.length?rows:pr).forEach(r=>byD[r.district]=(byD[r.district]||0)+r.kg);
+    const byD={};(rows.length?rows:pr).forEach(r=>byD[r.district]=(byD[r.district]||0)+r.kg);HS.F.forEach(h=>{const k=distName(h.district);byD[k]=(byD[k]||0)+h.bags*20});
     const dk=Object.entries(byD).sort((a,b)=>b[1]-a[1]).slice(0,10);
     bar('cD',dk.map(x=>x[0]),dk.map(x=>+(x[1]/1000).toFixed(2)),'Flour dispatched (MT)',true);
-    const wk={};rows.forEach(r=>{const k=r.date.slice(0,7);wk[k]=wk[k]||[0,0];wk[k][0]+=r.kg});pr.forEach(r=>{if(!r.recDate)return;const k=r.recDate.slice(0,7);wk[k]=wk[k]||[0,0];wk[k][1]+=r.recKg});
+    const wk={};rows.forEach(r=>{const k=r.date.slice(0,7);wk[k]=wk[k]||[0,0];wk[k][0]+=r.kg});pr.forEach(r=>{if(!r.recDate)return;const k=r.recDate.slice(0,7);wk[k]=wk[k]||[0,0];wk[k][1]+=r.recKg});HS.F.forEach(h=>{if(!h.date)return;const k=h.date.slice(0,7);wk[k]=wk[k]||[0,0];wk[k][1]+=h.bags*20});
     const ks=Object.keys(wk).sort();
     line('cT',ks.map(k=>fdate(k+'-01').slice(3)),[{label:'Expected flour from wheat dispatched (MT)',data:ks.map(k=>+(wk[k][0]/1000).toFixed(2))},{label:'Delivered at points of sale (MT)',data:ks.map(k=>+(wk[k][1]/1000).toFixed(2))}]);
   });
   return `<div class="ph"><div><h2>${esc(greet())}, ${esc(String(me.name).split(',')[0])}</h2><p>${fdate(today())} · Flour distribution across ${db.districts.length} districts and ${db.pos.filter(p=>p.active).length} points of sale</p></div>${me.role==='DG'?'<a class="btn gold" href="#new">+ New application</a>':''}</div>
   ${me.role==='DG'?passcoBox():''}
-  ${['DG','District Officer'].includes(me.role)?oldRecBox():''}
   <div class="kpis">
    <div class="kpi"><span>Applications</span><b>${num(apps.length)}</b><small>${num(cnt('DEL'))} delivered · ${num(cnt('REJ'))} rejected</small></div>
    <div class="kpi gd"><span>Flour produced at mills</span><b>${fqb(verKg)}</b><small>Recorded by District ADs · ${pct(verKg,rows.reduce((s,r)=>s+r.wrecKg,0))} of wheat</small></div>
-   ${me.role==='Point of Sale'?'':`<div class="kpi"><span>Wheat dispatched (PASSCO)</span><b>${tons(wSent)} MT</b><small>${num(rows.length)} trips · ${tons(wTr)} MT in transit</small></div>
+   ${me.role==='Point of Sale'?'':`<div class="kpi"><span>Wheat dispatched (PASSCO)</span><b>${tons(wSent+HS.wkg)} MT</b><small>${num(rows.length+HS.W.length)} trips · ${tons(wTr)} MT in transit</small></div>
    <div class="kpi"><span>Flour in district stores</span><b>${fqb(recD-alKg)}</b><small>Produced ${fq(recD)} · sent ${fq(alKg)}</small></div>`}
-   <div class="kpi bl"><span>Delivered at points of sale</span><b>${fqb(delKg)}</b><small>${fq(alKg-delKg)} awaiting delivery</small></div>
+   <div class="kpi bl"><span>Delivered at points of sale</span><b>${fqb(delKg+HS.fkg)}</b><small>${fq(alKg-delKg)} awaiting delivery</small></div>
    <div class="kpi gd"><span>Distributed to public</span><b>${fqb(pr.reduce((s,r)=>s+r.distKg,0))}</b><small>Balance at points of sale ${fq(pr.reduce((s,r)=>s+r.balKg,0))}</small></div>
    ${fin?`<div class="kpi gd"><span>Challan amount recorded</span><b>${crore(chAmt)}</b><small>${pkr(chAmt)} · Green Challans & Bank Drafts</small></div>`:''}
    <div class="kpi am"><span>Pending over ${LATE_DAYS} days</span><b>${num(late)}</b><small>Cases waiting at one stage</small></div>
@@ -884,20 +882,22 @@ function mgmtDash(){
     [late.length,`${num(late.length)} case${late.length===1?'':'s'} waiting at one stage for more than ${LATE_DAYS} days`,'applications','warn']
   ].filter(a=>a[0]);
   after.push(()=>{
-    const top=BD.slice(0,10);
-    barM('mD',top.map(x=>x.name),[{label:'Wheat sent',data:top.map(x=>+(x.wkg/1000).toFixed(2))},{label:'Flour delivered to points of sale',data:top.map(x=>+(x.delKg/1000).toFixed(2))}]);
-    const day={};D.forEach(r=>{(day[r.date]=day[r.date]||[0,0])[0]+=r.kg});P.forEach(r=>{if(r.recDate)(day[r.recDate]=day[r.recDate]||[0,0])[1]+=r.recKg});const ks=Object.keys(day).sort();
+    const HS=hSum({d:rf.d,from:rf.from,to:rf.to}),agg={};BD.forEach(x=>agg[x.name]={w:x.wkg,f:x.delKg});
+    HS.W.forEach(h=>{if(!h.district)return;const k=distName(h.district);(agg[k]=agg[k]||{w:0,f:0}).w+=h.mt*1000});HS.F.forEach(h=>{const k=distName(h.district);(agg[k]=agg[k]||{w:0,f:0}).f+=h.bags*20});
+    const top=Object.entries(agg).sort((a,b)=>(b[1].w+b[1].f)-(a[1].w+a[1].f)).slice(0,10);
+    barM('mD',top.map(x=>x[0]),[{label:'Wheat sent',data:top.map(x=>+(x[1].w/1000).toFixed(2))},{label:'Flour delivered to points of sale',data:top.map(x=>+(x[1].f/1000).toFixed(2))}]);
+    const day={};D.forEach(r=>{(day[r.date]=day[r.date]||[0,0])[0]+=r.kg});P.forEach(r=>{if(r.recDate)(day[r.recDate]=day[r.recDate]||[0,0])[1]+=r.recKg});HS.F.forEach(h=>{if(h.date)(day[h.date]=day[h.date]||[0,0])[1]+=h.bags*20});const ks=Object.keys(day).sort();
     line('mT',ks.map(k=>fdate(k).slice(0,6)),[{label:'Expected flour from wheat sent (MT)',data:ks.map(k=>+(day[k][0]/1000).toFixed(2))},{label:'Delivered at points of sale (MT)',data:ks.map(k=>+(day[k][1]/1000).toFixed(2))}]);
   });
+  const HS=hSum({d:rf.d,from:rf.from,to:rf.to});
   const step=(n,lbl,kg,base,cls,ofTxt,flour)=>`<div class="mg-step ${cls}"><span>${n}</span><b>${flour?fqb(kg):tons(kg)+' MT'}</b><small>${lbl}</small><i><em style="width:${pc(kg,base)}%"></em></i><u>${base?pc(kg,base)+'% '+ofTxt:'&nbsp;'}</u></div>`;
   return `<div class="ph"><div><h2>${esc(greet())}</h2><p>${fdate(today())} · Showing <b>${esc(perTxt)}</b>${rf.d?` · <b>${esc(distName(rf.d))}</b>`:' · all districts'}</p></div><div class="row"><button class="btn sec" data-click="xlsRep">Download Excel</button><button class="btn gold" data-click="pdfRep">Download PDF report</button></div></div>
   ${passcoBox()}
-  ${oldRecBox({d:rf.d,from:rf.from,to:rf.to})}
   <section class="card mg-bar"><div class="mg-chips" role="group" aria-label="Period">${PER.map(([k,l])=>`<button class="chip${mper===k?' on':''}" data-click="mPer" data-k="${k}">${l}</button>`).join('')}<button class="chip${mper==='custom'?' on':''}" data-click="mPer" data-k="custom">Choose dates</button></div>
    <div class="mg-sel">${mper==='custom'?`<form class="mg-dates" data-act="mDates"><input type="date" name="from" value="${esc(rf.from)}" aria-label="From"><span>to</span><input type="date" name="to" value="${esc(rf.to)}" aria-label="To"><button class="btn sm">Show</button></form>`:''}<select data-mg-d aria-label="District"><option value="">All districts</option>${db.districts.map(d=>`<option value="${d.id}" ${rf.d===d.id?'selected':''}>${esc(d.name)}</option>`).join('')}</select></div></section>
   <section class="card"><h2 style="margin-bottom:4px">Where the flour is</h2><p class="muted" style="margin:0 0 14px">Follow the wheat from PASSCO to the mill, and the flour from the mill to the public.</p>
-   <div class="mg-flow">${step(1,'Wheat sent to districts (PASSCO)',wsent,wKgReq,'s1','of wheat requested')}${step(2,'Flour produced at mills',recv,sent,'s2','of expected flour ('+RATIO()+'%)',1)}${step(3,'Flour delivered to points of sale',deliv,recv,'s3','of flour produced',1)}${step(4,'Distributed to the public',distr,recv,'s4','of flour produced',1)}</div>
-   <div class="mg-hand"><div><span>Wheat on the road</span><b>${tons(inTr)} MT</b></div><div><span>Flour not yet sent to points of sale</span><b>${fq(inDist)}</b></div><div><span>At points of sale, not yet sold</span><b>${fq(inPos)}</b></div><div><span>Cases in this period</span><b>${num(new Set(D.map(r=>r.app)).size)}</b></div></div></section>
+   <div class="mg-flow">${step(1,'Wheat sent to districts (PASSCO)',wsent+HS.wkg,wKgReq+HS.wkg,'s1','of wheat requested')}${step(2,'Flour produced at mills',recv,sent,'s2','of expected flour ('+RATIO()+'%)',1)}${step(3,'Flour delivered to points of sale',deliv+HS.fkg,recv?recv+HS.fkg:0,'s3','of flour produced',1)}${step(4,'Distributed to the public',distr,recv,'s4','of flour produced',1)}</div>
+   <div class="mg-hand"><div><span>Wheat on the road</span><b>${tons(inTr)} MT</b></div><div><span>Flour not yet sent to points of sale</span><b>${fq(inDist)}</b></div><div><span>At points of sale, not yet sold</span><b>${fq(inPos)}</b></div><div><span>Trips in this period</span><b>${num(D.length+HS.W.length)}</b></div></div></section>
   <section class="card"><div class="ph" style="margin-bottom:10px"><h2 style="font-size:19px">Needs attention</h2>${alerts.length?`<span class="bdg REJ">${alerts.length}</span>`:''}</div>
    ${alerts.length?`<ul class="mg-alerts">${alerts.map(a=>`<li class="${a[3]}"><span>${a[1]}</span><a href="#${a[2]}">View</a></li>`).join('')}</ul>`:'<p class="mg-ok">All clear. Nothing needs your attention for this period.</p>'}</section>
   <section class="card"><div class="ph" style="margin-bottom:10px"><div><h2 style="font-size:19px">Districts at a glance</h2><p class="muted" style="margin:2px 0 0">Click a district to open its full report.</p></div><span class="muted">${num(BD.length)} of ${db.districts.length} districts active</span></div>
@@ -1269,7 +1269,7 @@ const CLICK={
   refresh(){resync().then(()=>toast('Data refreshed'))},
   showPw(d,b){const i=$('#pwIn');const sh=i.type==='password';i.type=sh?'text':'password';b.textContent=sh?'Hide':'Show';b.setAttribute('aria-label',sh?'Hide password':'Show password')},
   toggleMill(d){const m=mill(d.id);m.active=m.active===false;logOnly((m.active?'Activated':'Deactivated')+' mill',m.name);save();render()},
-  xlsHistory(){const H=histRows();xls('WIMS old records',[['Wheat from PASSCO',H.filter(x=>x.kind==='wheat').map(x=>({'Date':x.date,'PASSCO centre':x.centre,'District':x.district?distName(x.district):'','Mill':x.mill,'Vehicle':x.vehicle,'Wheat (MT)':x.mt,'Source':x.source}))],['Flour to points of sale',H.filter(x=>x.kind==='flour').map(x=>({'Date':x.date,'District':distName(x.district),'Point of sale':x.pos,'Mill':x.mill,'Bags (20 kg)':x.bags,'Flour (MT)':x.bags*20/1000,'Source':x.source}))]])},
+  xlsHistory(){const H=histRows();xls('WIMS wheat and atta register',[['Wheat from PASSCO',H.filter(x=>x.kind==='wheat').map(x=>({'Date':x.date,'PASSCO centre':x.centre,'District':x.district?distName(x.district):'','Mill':x.mill,'Vehicle':x.vehicle,'Wheat (MT)':x.mt,'Source':x.source}))],['Flour to points of sale',H.filter(x=>x.kind==='flour').map(x=>({'Date':x.date,'District':distName(x.district),'Point of sale':x.pos,'Mill':x.mill,'Bags (20 kg)':x.bags,'Flour (MT)':x.bags*20/1000,'Source':x.source}))]])},
   xlsMills(){xls('Flour mills',[['Mills',db.mills.map(m=>({'ID':m.id,'Mill':m.name,'District':distName(m.district),'Registration no.':m.regNo,'Owner':m.owner,'CNIC':m.cnic||'','Mobile':m.phone,'Capacity (MT/day)':m.cap||'','Address':m.address||'','Status':m.active===false?'Inactive':'Active','Applications':db.apps.filter(a=>a.millId===m.id).length}))]])},
   open(d,el,e){if(e.target.closest('a'))return;go('app-'+d.id)},
   filterStage(d){listF={q:'',s:d.s,d:''};go('applications')},
