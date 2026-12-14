@@ -428,7 +428,8 @@ main{gap:clamp(14px,1.6vw,20px)}
 
 /* ---------- PASSCO wheat stock ---------- */
 .passco{background:linear-gradient(135deg,#0a4a2d,#0f5d39);color:#fff;border:0;border-top:4px solid var(--gold)}
-.pc-h{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.pc-h{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+@media(max-width:1000px){.pc-h{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .pc-k{display:block;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#f1d98f;font-weight:700}
 .passco b{display:block;font-size:clamp(24px,2.4vw,34px);font-weight:800;margin-top:4px;color:#fff}
 .passco small{display:block;color:#cfe3d6;font-size:13px;margin-top:2px}
@@ -565,11 +566,11 @@ const logFrom=r=>({t:fmtTs(r.t),u:r.username,name:r.name,role:r.role,app:r.app_i
 async function q(p){const {data,error}=await p;if(error)throw error;return data}
 async function qs(p){try{const {data,error}=await p;return error?[]:(data||[])}catch(e){return []}}
 const histFrom=r=>({id:r.id,kind:r.kind,date:r.rec_date||'',district:r.district_id||'',centre:r.centre||'',mill:r.mill||'',pos:r.pos||'',mt:+r.mt||0,bags:+r.bags||0,vehicle:r.vehicle||'',source:r.source||''});
-function snapAll(){snap={};for(const k in MAP)for(const o of db[k])snap[k+':'+o.id]=JSON.stringify(o);snap.ratio=db.ratio;snap.passco=db.passco}
+function snapAll(){snap={};for(const k in MAP)for(const o of db[k])snap[k+':'+o.id]=JSON.stringify(o);snap.ratio=db.ratio;snap.passco=db.passco;snap.palloc=db.palloc}
 async function pull(){
   const hp=qs(sb.from('history_records').select('*').order('rec_date').range(0,19999));
   const [d,p,m,a,l,st,u,nt,nr]=await Promise.all([q(sb.from('districts').select('*').order('name')),q(sb.from('points_of_sale').select('*').order('created_at')),q(sb.from('mills').select('*').order('created_at')),q(sb.from('applications').select('*').order('created_at',{ascending:false})),q(sb.from('activity_log').select('*').order('t',{ascending:false}).limit(1000)),q(sb.from('settings').select('*')),q(sb.from('profiles').select('*').order('username')),q(sb.from('notices').select('*').order('created_at',{ascending:false}).limit(300)).catch(()=>[]),q(sb.from('notice_reads').select('*')).catch(()=>[])]);
-  db={v:2,schema:Number(st.find(x=>x.key==='schema_version')?.value??0),ratio:Number(st.find(x=>x.key==='flour_ratio')?.value??70),passco:Number(st.find(x=>x.key==='passco_total')?.value??57500),districts:d.map(MAP.districts.from),pos:p.map(MAP.pos.from),mills:m.map(MAP.mills.from),apps:a.map(MAP.apps.from),log:l.map(logFrom),users:u.map(userFrom),notices:(nt||[]).map(noticeFrom),reads:nr||[],hist:(await hp).map(histFrom),seq:0};
+  db={v:2,schema:Number(st.find(x=>x.key==='schema_version')?.value??0),ratio:Number(st.find(x=>x.key==='flour_ratio')?.value??70),passco:Number(st.find(x=>x.key==='passco_total')?.value??57500),palloc:Number(st.find(x=>x.key==='passco_alloc')?.value??0),districts:d.map(MAP.districts.from),pos:p.map(MAP.pos.from),mills:m.map(MAP.mills.from),apps:a.map(MAP.apps.from),log:l.map(logFrom),users:u.map(userFrom),notices:(nt||[]).map(noticeFrom),reads:nr||[],hist:(await hp).map(histFrom),seq:0};
   snapAll();
 }
 async function push(){
@@ -584,6 +585,7 @@ async function push(){
       snap[key]=JSON.stringify(o)}}
   if(snap.ratio!==db.ratio){await q(sb.from('settings').upsert({key:'flour_ratio',value:db.ratio,updated_at:new Date().toISOString()}));snap.ratio=db.ratio}
   if(db.passco!=null&&snap.passco!==db.passco){await q(sb.from('settings').upsert({key:'passco_total',value:db.passco,updated_at:new Date().toISOString()}));snap.passco=db.passco}
+  if(db.palloc!=null&&snap.palloc!==db.palloc){await q(sb.from('settings').upsert({key:'passco_alloc',value:db.palloc,updated_at:new Date().toISOString()}));snap.palloc=db.palloc}
   const nl=db.log.filter(l=>!l._r);
   if(nl.length){nl.forEach(l=>l._r=1);await q(sb.from('activity_log').insert(nl.slice().reverse().map(l=>({username:l.u,name:l.name,role:l.role,app_id:l.app||null,action:l.action,remarks:l.remarks||''}))))}
 }
@@ -811,9 +813,16 @@ setInterval(()=>{const c=document.getElementById('clk');if(c)c.textContent=clock
 
 /* PASSCO wheat stock: procured total, less wheat dispatched by the Dispatch Committee (returned wheat goes back to stock) */
 const PASSCO=()=>Number(db.passco??57500);
-function passcoBox(){const hw=(db.hist||[]).filter(h=>h.kind==='wheat'),hkg=Math.round(hw.reduce((t,h)=>t+h.mt,0)*1000),tot=PASSCO()*1000,sent=hkg+db.apps.reduce((t,a)=>t+(a.dispatch||[]).reduce((u,d)=>u+(d.wkg||0),0),0),left=Math.max(0,tot-sent),p=tot?Math.min(100,sent/tot*100):0,
+const PALLOC=()=>Number(db.palloc||0);
+function passcoBox(){const hw=(db.hist||[]).filter(h=>h.kind==='wheat'),hkg=Math.round(hw.reduce((t,h)=>t+h.mt,0)*1000),proc=PASSCO()*1000,al=PALLOC()*1000,base=al||proc,
+  sent=hkg+db.apps.reduce((t,a)=>t+(a.dispatch||[]).reduce((u,d)=>u+(d.wkg||0),0),0),left=base-sent,p=base?Math.min(100,sent/base*100):0,
   trips=hw.length+db.apps.reduce((t,a)=>t+(a.dispatch||[]).filter(d=>!d.ret).length,0);
-  return `<section class="card passco"><div class="pc-h"><div><span class="pc-k">PASSCO wheat procured</span><b>${num(PASSCO())} MT</b></div><div><span class="pc-k">Dispatched from PASSCO</span><b>${tons(sent)} MT</b><small>${num(trips)} trip${trips===1?'':'s'}</small></div><div class="pc-left"><span class="pc-k">Remaining with PASSCO</span><b>${tons(left)} MT</b><small>${(100-p).toFixed(2)}% of procurement</small></div></div><div class="pc-bar" role="img" aria-label="${p.toFixed(1)}% of PASSCO wheat dispatched"><i style="width:${p}%"></i></div></section>`}
+  return `<section class="card passco"><div class="pc-h">
+   <div><span class="pc-k">PASSCO wheat procured</span><b>${num(PASSCO())} MT</b></div>
+   <div><span class="pc-k">PASSCO allocation</span><b>${al?num(PALLOC())+' MT':'Not set'}</b><small>${al?(proc?(al/proc*100).toFixed(2)+'% of procurement':''):(me.role==='DG'?'Set it in Setup':'')}</small></div>
+   <div><span class="pc-k">Dispatched from PASSCO</span><b>${tons(sent)} MT</b><small>${num(trips)} trip${trips===1?'':'s'}</small></div>
+   <div class="pc-left"><span class="pc-k">Remaining with PASSCO</span><b>${left<0?'−':''}${tons(Math.abs(left))} MT</b><small>${left<0?'Dispatched more than the allocation':(100-p).toFixed(2)+'% of '+(al?'allocation':'procurement')}</small></div>
+  </div><div class="pc-bar" role="img" aria-label="${p.toFixed(1)}% of PASSCO ${al?'allocation':'wheat'} dispatched"><i style="width:${p}%"></i></div></section>`}
 function dashView(){
   if(me.role==='Management')return mgmtDash();
   const apps=visibleApps(), rows=distRows(), pr=posRows();
@@ -1180,7 +1189,7 @@ function millsView(){return `<div class="ph"><div><h2>Flour mills</h2><p>${db.mi
 function setupView(){
   if(me.role!=='DG')return '<section class="card">Only the DG can change setup.</section>';
   const t=param||'districts';
-  const tabs=[['districts','Districts'],['pos','Points of sale'],['mills','Mills'],['users','Users & logins'],['data','PASSCO total, flour extraction & backup']];
+  const tabs=[['districts','Districts'],['pos','Points of sale'],['mills','Mills'],['users','Users & logins'],['data','PASSCO figures, flour extraction & backup']];
   let body='';
   if(t==='districts'){const doU=id=>db.users.find(u=>u.role==='District Officer'&&u.district===id);body=`<form class="fm" data-act="addDistrict"><label class="f">District name<input name="name" required></label><label class="f">District dispatch point<input name="point" placeholder="e.g. DC Office Food Store, Quetta" required></label><label class="chk"><input type="checkbox" name="mkUser" checked>Create District AD login next</label><div class="row" style="align-self:end"><button class="btn">Add district</button></div></form>
    <div class="row"><button class="btn sec" data-click="mkAllDO">Create logins for all districts without one</button><span class="muted" style="font-size:14px">Changes to dispatch points and rates save as you type.</span></div>
@@ -1192,7 +1201,7 @@ function setupView(){
   if(t==='users')body=`<form class="fm" data-act="addUser"><label class="f">Username<input name="u" required autocomplete="off"></label><label class="f">Officer name / designation<input name="name" required placeholder="e.g. Muhammad Ali, AD (Food) Quetta"></label><label class="f">Mobile no.<input name="phone" ${MOB} required></label><label class="f">Role<select name="role" data-role-sel>${ROLES.map(r=>`<option value="${r}">${esc(rn(r))}</option>`).join('')}</select></label><label class="f">District (for District Officer)<select name="district"><option value="">—</option>${db.districts.map(d=>`<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></label><label class="f">Point of sale (for Field Staff / Point of Sale role)<select name="pos"><option value="">—</option>${db.pos.map(p=>`<option value="${p.id}">${esc(p.name)} — ${esc(distName(p.district))}</option>`).join('')}</select></label>${pwField(genPw())}<div class="row" style="align-self:end"><button class="btn">Create login</button></div></form>
    <p class="note" style="margin:0">Passwords are stored encrypted and <b>cannot be displayed</b> — not even to the DG. A password is shown once, when the login is created or reset. If an officer has lost it, click <b>Reset password</b> and the new one is shown.</p>
    <div class="scroll"><table class="stack"><thead><tr><th>Username</th><th>Name</th><th>Mobile</th><th>Role</th><th>District / point of sale</th><th>Status</th><th></th></tr></thead><tbody>${db.users.map(u=>`<tr><td><b>${esc(u.u)}</b></td><td>${esc(u.name)}</td><td>${esc(u.phone||'')}</td><td>${esc(rn(u.role))}</td><td>${esc(u.district?distName(u.district):pos(u.pos)?.name||'')}</td><td>${u.active===false?'<span class="bdg REJ">Disabled</span>':'<span class="bdg">Active</span>'}</td><td>${u.u===me.u?'<span class="muted">You</span>':`<button class="btn sec sm" data-click="editUser" data-u="${esc(u.u)}">Edit</button> <button class="btn sec sm" data-click="toggleUser" data-u="${esc(u.u)}">${u.active===false?'Enable':'Disable'}</button> <button class="btn sec sm" data-click="resetPw" data-u="${esc(u.u)}">Reset password</button>`}</td></tr>`).join('')}</tbody></table></div>`;
-  if(t==='data')body=`<form class="fm" data-act="setRatio" style="max-width:640px"><label class="f">Flour extraction (%)<input type="number" name="ratio" min="50" max="90" step="0.5" value="${RATIO()}" required></label><div class="row" style="align-self:end"><button class="btn">Save ratio</button></div></form><form class="fm" data-act="setPassco" style="max-width:640px;margin-top:12px"><label class="f">PASSCO wheat procured (MT)<input type="number" name="passco" min="0" step="0.001" value="${PASSCO()}" required></label><div class="row" style="align-self:end"><button class="btn">Save PASSCO total</button></div></form><p class="note">All records are stored in the Supabase database and shared by every officer. Supabase keeps daily backups on paid plans (Dashboard → Database → Backups). You can also download a copy.</p><div class="row"><button class="btn" data-click="backup">Download copy (JSON)</button></div>`;
+  if(t==='data')body=`<form class="fm" data-act="setRatio" style="max-width:640px"><label class="f">Flour extraction (%)<input type="number" name="ratio" min="50" max="90" step="0.5" value="${RATIO()}" required></label><div class="row" style="align-self:end"><button class="btn">Save ratio</button></div></form><form class="fm" data-act="setPassco" style="max-width:640px;margin-top:12px"><label class="f">PASSCO wheat procured (MT)<input type="number" name="passco" min="0" step="0.001" value="${PASSCO()}" required></label><label class="f">PASSCO allocation (MT)<input type="number" name="palloc" min="0" step="0.001" value="${PALLOC()||''}" placeholder="Allocated to the Directorate"></label><div class="row" style="align-self:end"><button class="btn">Save PASSCO figures</button></div></form><p class="note">All records are stored in the Supabase database and shared by every officer. Supabase keeps daily backups on paid plans (Dashboard → Database → Backups). You can also download a copy.</p><div class="row"><button class="btn" data-click="backup">Download copy (JSON)</button></div>`;
   return `<div class="ph"><div><h2>Setup</h2><p>Districts, points of sale, mills and officer logins.</p></div></div><section class="card" style="display:grid;gap:14px"><div class="tabs">${tabs.map(([k,l])=>`<a href="#setup-${k}" class="${t===k?'on':''}">${l}</a>`).join('')}</div>${body}</section>`;
 }
 let posD='';
@@ -1452,7 +1461,9 @@ const ACT={
   async addDistrict(f){const n=f.name.trim();need(!db.districts.some(d=>d.name.toLowerCase()===n.toLowerCase()),'District already exists');const id=nid('D',db.districts,2);db.districts.push({id,name:n,rate:int(f.rate)||0,point:(f.point||'').trim()});if(f.mkUser){logOnly('Added district',n);await save();render();CLICK.mkDO({d:id});return}db.districts.sort((a,b)=>a.name.localeCompare(b.name));logOnly('Added district',n);save();render();toast('District added')},
   async addPos(f){need(dist(f.district),'Select district');need(f.name.trim()&&f.address.trim()&&f.incharge.trim()&&/^03[0-9]{9}$/.test(f.phone.trim()),'Fill in every field (mobile: 11 digits, e.g. 03001234567)');const id=nid('P',db.pos,3);const p={id,district:f.district,name:f.name.trim(),type:f.type,incharge:f.incharge.trim(),phone:f.phone.trim(),address:f.address.trim(),active:true};db.pos.push(p);
     logOnly('Added point of sale',p.name+', '+distName(p.district));posD=f.district;await save();if(f.mkUser){const u=uniqU(posUser(p,id)),pw=genPw();await createLogin(u,pw,p.name,'Point of Sale',null,id);save();render();showCreds([{who:p.name+' — '+p.address,u,p:pw}],'Point of sale added');return}render();toast('Point of sale added')},
-  setPassco(f){need(me.role==='DG','Only the DG can change this');const v=+f.passco;need(v>=0,'Enter the wheat procured in MT');logOnly('Changed PASSCO wheat procured',num(PASSCO())+' MT → '+num(v)+' MT');db.passco=v;save();render();toast('PASSCO wheat procured saved: '+num(v)+' MT')},
+  setPassco(f){need(me.role==='DG','Only the DG can change this');const v=+f.passco,al=f.palloc===''||f.palloc==null?0:+f.palloc;need(v>=0,'Enter the wheat procured in MT');need(al>=0,'Enter the allocation in MT');need(al<=v,'The allocation cannot be more than the wheat procured');
+    if(v!==PASSCO())logOnly('Changed PASSCO wheat procured',num(PASSCO())+' MT → '+num(v)+' MT');if(al!==PALLOC())logOnly('Changed PASSCO allocation',(PALLOC()?num(PALLOC())+' MT':'not set')+' → '+num(al)+' MT');
+    db.passco=v;db.palloc=al;save();render();toast('PASSCO figures saved')},
   setRatio(f){const v=+f.ratio;need(v>=50&&v<=90,'Enter a flour percentage between 50 and 90');logOnly('Changed flour extraction',RATIO()+'% → '+v+'%');db.ratio=v;save();render();toast('Flour extraction saved: '+v+'%')},
   addMill(f){need(canMill(),'Only the DG or AD Dispatch can add mills');const m=makeMill(f,'');save();render();toast(m.name+' added as '+m.id)},
   async addUser(f){const u=f.u.trim().toLowerCase();need(/^[a-z0-9._-]{2,40}$/.test(u),'Username: 2 to 40 small letters, numbers, dots or dashes');need(!db.users.some(x=>x.u===u),'Username already taken');need(f.role!=='Point of Sale'||f.pos,'Choose the point of sale for this login');need(f.role!=='District Officer'||dist(f.district),'Choose the district for this login');need(f.p.length>=8,'Password must be at least 8 characters');need(/^03[0-9]{9}$/.test((f.phone||'').trim()),'Mobile must be 11 digits, e.g. 03001234567');
