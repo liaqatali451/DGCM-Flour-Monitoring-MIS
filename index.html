@@ -73,7 +73,7 @@ main{display:grid;gap:18px;align-content:start}
 .btn.red{background:#fff;color:var(--red);border-color:#e6b3ae}
 .btn.sm{min-height:36px;padding:5px 12px;font-size:14px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
-.tfilt{display:flex;align-items:center;gap:10px;margin:0 0 10px}.tfilt input{width:min(100%,320px);padding:8px 12px;border:1px solid #d0d5dd;border-radius:9px;font:inherit;font-size:14.5px;background:#fff}.tfilt span{color:#667085;font-size:13.5px}
+.msrch{display:block;width:100%;margin:6px 0 6px;padding:8px 12px;border:1px solid #d0d5dd;border-radius:9px;font:inherit;font-size:14.5px;background:#f9fafb}.msinfo{display:block;color:#667085;font-size:13px;margin-top:4px;min-height:0}.tfilt{display:flex;align-items:center;gap:10px;margin:0 0 10px}.tfilt input{width:min(100%,320px);padding:8px 12px;border:1px solid #d0d5dd;border-radius:9px;font:inherit;font-size:14.5px;background:#fff}.tfilt span{color:#667085;font-size:13.5px}
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;border-top:4px solid var(--g)}
 .kpi.gd{border-top-color:var(--gold)}.kpi.am{border-top-color:var(--amb)}.kpi.bl{border-top-color:var(--blue)}
 .kpi span{font-size:13px;color:var(--mut)}
@@ -785,7 +785,7 @@ function render(){
   const v=view;
   const body=({dashboard:dashView,tasks:tasksView,send:sendView,poslogins:posLoginsView,applications:appsView,new:newView,mills:millsView,challans:challanView,allocs:allocView,payments:payView,search:searchView,mill:millView,quality:qualityView,notices:noticesView,app:detailView,reports:reportsView,vehicles:vehView,setup:setupView,audit:auditView,password:pwView}[v]||dashView)();
   root.innerHTML=`<div class="shell"><nav class="side" aria-label="Main"><div class="who"><i class="av">${esc((me.name||'?').split(/\s+/).filter(w=>/^[A-Za-z]/.test(w)).slice(0,2).map(w=>w[0]).join('').toUpperCase())}</i><div><b>${esc(me.name)}</b><span>${esc(rn(me.role))}${me.pos?' · '+esc(distName(pos(me.pos)?.district)):''}${me.district?' · '+esc(distName(me.district)):''}</span></div></div><div class="nav">${navItems().map(([k,l,c])=>`<a href="#${k}" class="${(v===k||(v==='app'&&k==='applications'))?'on':''}"><span class="ni">${ico(k)}${l}</span>${c?`<span class="cnt">${c}</span>`:''}</a>`).join('')}</div><button class="btn sec out" data-click="refresh">Refresh data</button><button class="btn sec out" data-click="logout">Log out</button><p class="ver">Version ${APP_VERSION}</p></nav><main>${isDG()&&(db.schema||0)<DB_NEED?'<div class="dbwarn" role="alert"><b>Database update needed.</b> Run the latest <code>supabase_setup.sql</code> once in Supabase → SQL Editor → Run. Until then, uploads by District ADs and Field Staff may be refused. Your records are safe.</div>':''}${v==='dashboard'?'':`<div class="backbar"><button class="btn sec sm back" data-click="goBack" aria-label="Back to the previous page"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Back</button></div>`}${body}</main></div>`;
-  after.forEach(f=>f());after=[];addFilters();
+  after.forEach(f=>f());after=[];addFilters();addMillSearch();
   if(me?.role==='District Officer')setTimeout(showNoticePopup,400);
 }
 let after=[];
@@ -1210,6 +1210,17 @@ function allocView(){const L=db.allocs||[],dg=me.role==='DG',tot=PALLOC(),loc=L.
 /* ================= search helpers ================= */
 const nrm=s=>String(s??'').toLowerCase().replace(/[^a-z0-9]/g,'').replace(/(.)\1+/g,'$1');
 const hit=(terms,...xs)=>{const h=nrm(xs.join(' '));return terms.every(t=>h.includes(t))};
+function addMillSearch(){document.querySelectorAll('select').forEach(s=>{const isM=/^(mill|millId|mk)$/.test(s.name);if(s.dataset.ms||s.multiple||s.options.length<(isM?5:7))return;s.dataset.ms='1';const W=isM?['mill','mills']:['item','items'];
+  const all=[...s.options].map(o=>o.cloneNode(true)),spec=o=>o.value==='new'||o.value==='~',hasAdd=all.some(spec);
+  const inp=document.createElement('input');inp.type='search';inp.className='msrch';inp.placeholder=isM?'Type to search the mill — e.g. ziaudin, quetta':'Type to search this list…';inp.setAttribute('aria-label',isM?'Search flour mill':'Search this list');inp.autocomplete='off';
+  const info=document.createElement('small');info.className='msinfo';s.parentNode.insertBefore(inp,s);s.parentNode.insertBefore(info,s.nextSibling);
+  inp.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();s.focus()}});
+  inp.addEventListener('input',()=>{const q=inp.value.trim().split(/\s+/).map(nrm).filter(Boolean),cur=s.value;
+    const m=all.filter(o=>o.value&&!spec(o)&&q.every(x=>nrm(o.textContent).includes(x))),ok=m.filter(o=>!o.disabled);
+    const opts=q.length?[...all.filter(o=>!o.value),...m,...all.filter(spec)]:all;s.replaceChildren(...opts.map(o=>{const c=o.cloneNode(true);c.removeAttribute('selected');return c}));
+    if(q.length&&ok.length===1)s.value=ok[0].value;else if([...s.options].some(o=>o.value===cur&&!o.disabled))s.value=cur;else s.value='';
+    if(s.value!==cur)s.dispatchEvent(new Event('change',{bubbles:true}));
+    info.textContent=!q.length?'':m.length?num(m.length)+' '+(m.length>1?W[1]+' match':W[0]+' matches')+(ok.length===1?' — selected':ok.length?' — choose from the list':' — no flour in stock'):'No '+W[0]+' found — check the spelling'+(hasAdd?', or choose the last option to add it':'')})})}
 function addFilters(){document.querySelectorAll('main table').forEach(t=>{const tb=t.tBodies[0];if(!tb||tb.rows.length<6||t.dataset.flt)return;t.dataset.flt='1';
   const w=t.closest('.scroll')||t,d=document.createElement('div');d.className='tfilt';d.innerHTML='<input type="search" placeholder="Search in this table…" aria-label="Search in this table"><span></span>';w.parentNode.insertBefore(d,w);
   const inp=d.querySelector('input'),sp=d.querySelector('span');inp.addEventListener('input',()=>{const q=inp.value.trim().split(/\s+/).filter(Boolean).map(nrm).filter(Boolean);let n=0;
