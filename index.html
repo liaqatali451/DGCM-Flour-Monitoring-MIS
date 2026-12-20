@@ -43,6 +43,11 @@ a{color:var(--g2)}
 .ss-info{display:block;color:#667085;font-size:12.5px;padding:4px 4px 0}
 .ss-info:empty{display:none}
 @media(max-width:700px){.ss-btn,.ss-o{font-size:16px}.ss-list{max-height:50vh}}
+.pc-h>div{container-type:inline-size;min-width:0}
+.passco .pc-h .pc-k{font-size:12.5px;line-height:1.35;min-height:2.7em;letter-spacing:.07em}
+.passco .pc-h b{font-size:clamp(16px,12.8cqi,32px);line-height:1.15;white-space:nowrap;letter-spacing:-.01em;font-variant-numeric:tabular-nums;margin-top:6px}
+.passco .pc-h small{font-size:12.5px;line-height:1.45;margin-top:6px}
+@media(max-width:700px){.passco .pc-h .pc-k{min-height:0}.passco .pc-h b{font-size:clamp(22px,9cqi,30px)}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
